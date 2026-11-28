@@ -16,6 +16,8 @@
 # BLA generated hardening mirror/seed files.
 .bla-hardened/
 .blarc
-# Local test recordings / screenshots.
+# Local test recordings / screenshots / intermediate APKs.
 *.wav
 /screen_ui*.png
+*.apk
+!DualAudio-v1.0.0.apk
