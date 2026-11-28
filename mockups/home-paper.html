@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualAudio — Paper</title>
+<style>
+  :root{
+    --page:#E7E1D6;
+    --paper:#FAF8F2;
+    --ink:#141210;
+    --muted:#6E6A63;
+    --line:#DAD4C8;
+    --accent:#C8402E;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--page);
+    min-height:100vh;display:flex;justify-content:center;align-items:flex-start;
+    padding:40px 24px 90px;color:var(--ink);-webkit-font-smoothing:antialiased;
+  }
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  .mono{font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .stage{width:400px;max-width:100%}
+
+  .toolbar{display:flex;align-items:center;gap:6px;margin:0 2px 16px;font-size:12px;color:var(--muted)}
+  .toolbar .label{font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-right:4px}
+  .seg{font:inherit;font-size:12px;font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:0;padding:6px 11px;cursor:pointer}
+  .seg:hover{color:var(--ink)}
+  .seg.active{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+  .toolbar .spacer{flex:1}
+
+  .phone{background:#1B1916;border:1px solid #2C2823;border-radius:34px;padding:9px;box-shadow:0 30px 70px -30px rgba(0,0,0,.55)}
+  .screen{position:relative;background:var(--paper);border-radius:26px;overflow:hidden;padding:0 0 8px}
+  .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:88px;height:20px;border-radius:0 0 12px 12px;background:#000;z-index:30}
+  .statusbar{display:flex;align-items:center;justify-content:space-between;padding:13px 22px 2px;font-size:11.5px;font-weight:600;letter-spacing:.02em}
+  .sb-right{display:flex;align-items:center;gap:6px;opacity:.8}
+  .sb-right svg{display:block}
+
+  .content{padding:6px 20px 0}
+
+  header.brandrow{display:flex;align-items:baseline;justify-content:space-between;padding:18px 0 11px}
+  .brand{font-size:25px;letter-spacing:-.02em;line-height:1}
+  .ver{font-size:8.5px;letter-spacing:.18em;color:var(--muted);font-weight:700}
+  .rule{height:1px;background:var(--ink)}
+
+  .status{padding:22px 0 4px}
+  .overline{font-size:8.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+  h1{font-size:36px;line-height:1;letter-spacing:-.035em;margin:10px 0 8px;font-weight:400}
+  .sub{font-size:12.5px;color:var(--muted)}
+
+  .meter-wrap{margin-top:24px}
+  .meter-top{display:flex;align-items:baseline;justify-content:space-between;font-size:8px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .ticks{display:flex;gap:2px;height:10px;margin-top:7px}
+  .ticks i{flex:1;background:#E3DDD0}
+  .ticks i.on{background:var(--accent)}
+
+  .cta{width:100%;height:54px;margin-top:20px;background:var(--ink);color:var(--paper);border:0;border-radius:0;font:inherit;font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;cursor:pointer}
+  .cta:hover{background:#000}
+  .cta.stop{background:var(--accent)}
+  .link{display:block;width:100%;text-align:center;background:none;border:0;margin-top:12px;font:inherit;font-size:12px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .tech{margin-top:18px;font-size:9px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+
+  .sec-label{display:flex;justify-content:space-between;align-items:baseline;margin-top:30px;padding-top:12px;border-top:1px solid var(--line)}
+  .sec-label span{font-size:8.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  .sec-label .ok{color:var(--accent)}
+
+  .out{display:flex;gap:14px;padding:15px 0 13px}
+  .out-no{font-size:10px;color:var(--accent);padding-top:4px}
+  .out-body{flex:1;min-width:0}
+  .out-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .name{font-size:17px;letter-spacing:-.01em;line-height:1.15}
+  .val{font-size:12px;font-weight:600}
+  .out-sub{font-size:10px;color:var(--muted);margin-top:3px;letter-spacing:.02em}
+
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:2px;border-radius:0;outline:none;margin:14px 0 0;background:linear-gradient(90deg,var(--ink) 0%,var(--ink) var(--fill,100%),#DED8CC var(--fill,100%))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:8px;height:16px;border-radius:0;background:var(--ink);border:0;cursor:pointer}
+  .thin{height:1px;background:var(--line)}
+
+  .adv{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:15px 0;font:inherit;font-size:12px;font-weight:600;letter-spacing:.02em;cursor:pointer;color:var(--ink)}
+  .adv span{color:var(--muted);font-size:11px;letter-spacing:.04em}
+  .adv-row{display:flex;align-items:center;justify-content:space-between;padding:15px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:600}
+  .adv-row small{display:block;font-weight:400;color:var(--muted);font-size:10px;margin-top:3px}
+  .toggle{width:36px;height:18px;border:1px solid var(--ink);position:relative;flex:none;cursor:pointer}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;background:var(--ink)}
+  .toggle.on{border-color:var(--accent)}
+  .toggle.on::after{left:20px;background:var(--accent)}
+
+  .foot{display:flex;justify-content:space-between;margin-top:18px;font-size:8px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .home-indicator{width:110px;height:4px;border-radius:99px;background:var(--ink);opacity:.16;margin:16px auto 2px}
+  body.shot{padding:0}
+  body.shot .toolbar{display:none}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="toolbar">
+    <span class="label">State</span>
+    <button class="seg active" data-view="idle">Idle</button>
+    <button class="seg" data-view="running">Playing</button>
+  </div>
+
+  <div class="phone">
+    <div class="screen screen-root" id="screen">
+      <div class="notch"></div>
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="sb-right">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 11.2 5.4 8.4a3.7 3.7 0 0 1 5.2 0L8 11.2Zm0-4.4a6.6 6.6 0 0 0-4.7 1.9L1.7 7A9 9 0 0 1 8 4.4 9 9 0 0 1 14.3 7l-1.6 1.7A6.6 6.6 0 0 0 8 6.8Zm0-4.4a11 11 0 0 0-7.8 3.2L0 3.9A13.4 13.4 0 0 1 8 .8a13.4 13.4 0 0 1 8 3.1l-1.2 1.7A11 11 0 0 0 8 2.4Z"/></svg>
+          <svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x=".8" y="1.2" width="19" height="9.6" rx="2" stroke="currentColor" stroke-width="1.3" opacity=".5"/><rect x="2.8" y="3.2" width="12.5" height="5.6" rx="1" fill="currentColor"/><path d="M21.4 4v4c1-.3 1.6-1 1.6-2s-.6-1.7-1.6-2Z" fill="currentColor" opacity=".6"/></svg>
+        </span>
+      </div>
+
+      <div class="content">
+        <header class="brandrow">
+          <div class="brand serif">Dual Audio</div>
+          <div class="ver mono">V1.0</div>
+        </header>
+        <div class="rule"></div>
+
+        <section class="status">
+          <div class="overline" id="overline">System audio · Ready</div>
+          <h1 class="serif" id="title">Ready to play.</h1>
+          <div class="sub" id="sub">Any app. Both outputs. In sync.</div>
+
+          <div class="meter-wrap">
+            <div class="meter-top"><span>Output level</span><span class="mono" id="db">−∞ dB</span></div>
+            <div class="ticks" id="ticks"></div>
+          </div>
+
+          <button class="cta" id="cta">Start dual audio</button>
+          <button class="link" id="link">Play a local file</button>
+
+          <div class="tech mono" id="tech">Sync 100ms / Rate 48kHz / Buffer 20ms</div>
+        </section>
+
+        <div class="sec-label"><span>Outputs</span><span class="ok">2 connected</span></div>
+        <section>
+          <div class="out">
+            <div class="out-no mono">01</div>
+            <div class="out-body">
+              <div class="out-head"><span class="name serif">Wired headphones</span><span class="val mono" id="v1">100%</span></div>
+              <div class="out-sub">3.5mm · Phone Audio</div>
+              <input type="range" min="0" max="100" value="100" id="vol1" style="--fill:100%">
+            </div>
+          </div>
+          <div class="thin"></div>
+          <div class="out">
+            <div class="out-no mono">02</div>
+            <div class="out-body">
+              <div class="out-head"><span class="name serif">Wireless Headphones</span><span class="val mono" id="v2">80%</span></div>
+              <div class="out-sub">Bluetooth A2DP · wireless</div>
+              <input type="range" min="0" max="120" value="80" id="vol2" style="--fill:66.6%">
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <button class="adv">Advanced settings <span>Mirror mode · latency · telemetry →</span></button>
+          <div class="adv-row">
+            <div>Sleep mode<small>Dim screen while playing</small></div>
+            <span class="toggle" id="sleep"></span>
+          </div>
+        </section>
+
+        <div class="foot mono">
+          <span>Background playback · allowed</span>
+          <span>v1.0</span>
+        </div>
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screen = document.getElementById('screen');
+  const ticks = document.getElementById('ticks');
+  const N = 46;
+  for (let i = 0; i < N; i++) ticks.appendChild(document.createElement('i'));
+  const blocks = [...ticks.children];
+
+  function paint(level) {
+    const lit = Math.round(level * N);
+    blocks.forEach((b, i) => b.classList.toggle('on', i < lit));
+    document.getElementById('db').textContent = level <= 0.02 ? '−∞ dB' : `−${Math.max(1, Math.round((1 - level) * 40))} dB`;
+  }
+  paint(0);
+  setInterval(() => {
+    if (!screen.classList.contains('running')) return;
+    paint(0.55 + Math.random() * 0.33);
+  }, 300);
+
+  const states = {
+    idle: {
+      overline: 'System audio · Ready',
+      title: 'Ready to play.',
+      sub: 'Any app. Both outputs. In sync.',
+      cta: 'Start dual audio',
+      link: 'Play a local file'
+    },
+    running: {
+      overline: 'System audio · Live',
+      title: 'Playing now.',
+      sub: 'Mirrored to both outputs in real time.',
+      cta: 'Stop',
+      link: 'Sleep mode'
+    }
+  };
+
+  let seconds = 48;
+  const tech = document.getElementById('tech');
+
+  function setState(name) {
+    const s = states[name];
+    const running = name === 'running';
+    screen.classList.toggle('running', running);
+    document.getElementById('overline').textContent = s.overline;
+    document.getElementById('title').textContent = s.title;
+    document.getElementById('sub').textContent = s.sub;
+    document.getElementById('cta').textContent = s.cta;
+    document.getElementById('cta').classList.toggle('stop', running);
+    document.getElementById('link').textContent = s.link;
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    renderTech();
+    if (!running) paint(0); else paint(0.64);
+  }
+
+  function renderTech() {
+    const base = 'Sync 100ms / Rate 48kHz / Buffer 20ms';
+    if (!screen.classList.contains('running')) { tech.textContent = base; return; }
+    const h = String(Math.floor(seconds / 3600)).padStart(2, '0');
+    const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+    const s = String(seconds % 60).padStart(2, '0');
+    tech.textContent = `${base} / Session ${h}:${m}:${s}`;
+  }
+  setInterval(() => {
+    if (screen.classList.contains('running')) { seconds++; renderTech(); }
+  }, 1000);
+
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setState(b.dataset.view)));
+
+  function wire(input, label, max) {
+    const update = () => {
+      const v = Number(input.value);
+      label.textContent = v + '%';
+      input.style.setProperty('--fill', (v / max * 100) + '%');
+    };
+    input.addEventListener('input', update); update();
+  }
+  wire(document.getElementById('vol1'), document.getElementById('v1'), 100);
+  wire(document.getElementById('vol2'), document.getElementById('v2'), 120);
+
+  const sleep = document.getElementById('sleep');
+  sleep.addEventListener('click', () => sleep.classList.toggle('on'));
+
+  const hash = location.hash.replace('#', '');
+  if (hash.includes('shot')) document.body.classList.add('shot');
+  if (hash.includes('running')) setState('running');
+</script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+package app.dualaudio
+
+import app.dualaudio.audio.AudioDelayBuffer
+import app.dualaudio.audio.WifiAudioBridgeClient
+import app.dualaudio.data.AudioCaptureState
+import app.dualaudio.data.CaptureMode
+import app.dualaudio.data.MirrorRoute
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class DualAudioCoreUnitTest {
+
+    @Test
+    fun delayBufferPreservesOrderAcrossWrapAround() {
+        val buffer = AudioDelayBuffer(capacityBytes = 16)
+        val first = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+        buffer.write(first)
+        assertEquals(12, buffer.available())
+
+        val firstOut = ByteArray(8)
+        assertEquals(8, buffer.read(firstOut))
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), firstOut)
+
+        // Write 12 more bytes so writePos wraps past capacityBytes (4 + 12 = 16).
+        val second = byteArrayOf(21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)
+        buffer.write(second)
+        assertEquals(16, buffer.available())
+
+        val allOut = ByteArray(16)
+        assertEquals(16, buffer.read(allOut))
+        assertArrayEquals(
+            byteArrayOf(9, 10, 11, 12, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32),
+            allOut
+        )
+        assertEquals(0, buffer.available())
+    }
+
+    @Test
+    fun delayBufferAlignsDiscardsToFourByteFrames() {
+        val buffer = AudioDelayBuffer(capacityBytes = 32)
+        buffer.write(ByteArray(20) { it.toByte() })
+
+        // Requesting a 5-byte discard should round up to 8 bytes (2 stereo 16-bit frames).
+        buffer.discard(5)
+        assertEquals(12, buffer.available())
+
+        val tail = ByteArray(12)
+        buffer.read(tail)
+        assertEquals(8.toByte(), tail[0])
+    }
+
+    @Test
+    fun delayBufferCapsOversizedSingleWriteToLatestCapacity() {
+        val buffer = AudioDelayBuffer(capacityBytes = 8)
+        buffer.write(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12))
+        assertEquals(8, buffer.available())
+
+        val out = ByteArray(8)
+        buffer.read(out)
+        assertArrayEquals(byteArrayOf(5, 6, 7, 8, 9, 10, 11, 12), out)
+    }
+
+    @Test
+    fun parseBridgeEndpointHandlesSchemesAndDefaults() {
+        assertEquals("192.168.43.1" to 9001, WifiAudioBridgeClient.parseEndpoint("http://192.168.43.1:9001"))
+        assertEquals("192.168.1.25" to 8765, WifiAudioBridgeClient.parseEndpoint("192.168.1.25"))
+        assertEquals("10.0.0.4" to 8888, WifiAudioBridgeClient.parseEndpoint(" 10.0.0.4:8888 "))
+        assertNull(WifiAudioBridgeClient.parseEndpoint("   "))
+    }
+
+    @Test
+    fun audioCaptureStateStartsIdleWithResetLocalControls() {
+        val state = AudioCaptureState()
+        assertEquals(CaptureMode.IDLE, state.mode)
+        assertEquals(MirrorRoute.BLUETOOTH_ONLY, state.mirrorRoute)
+        assertFalse(state.isRunning)
+        assertEquals(0L, state.localDurationMs)
+        assertEquals(0L, state.localPositionMs)
+        assertFalse(state.isLocalPaused)
+    }
+}

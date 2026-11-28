@@ -1,0 +1,18 @@
+[package]
+name = "dualaudio_core"
+version = "0.1.0"
+edition = "2021"
+description = "High-performance zero-allocation real-time dual audio delay engine for DualAudio"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

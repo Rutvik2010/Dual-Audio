@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualAudio — Concept v2</title>
+<style>
+  :root{
+    --bg:#0B0910;
+    --screen:#0D0A12;
+    --surface:#17121E;
+    --surface2:#1F1828;
+    --stroke:rgba(255,255,255,.08);
+    --stroke2:rgba(255,255,255,.055);
+    --text:#FBF6F1;
+    --muted:#A89BAE;
+    --primary:#FFB067;
+    --primary2:#FF7A6B;
+    --primary-ink:#2A1206;
+    --sky:#7DD3FC;
+    --violet:#C4B5FD;
+    --green:#4ADE80;
+    --red:#F87171;
+    --shadow:0 30px 80px -30px rgba(0,0,0,.85);
+  }
+  [data-theme="light"]{
+    --bg:#F5EFE8;
+    --screen:#FFFBF7;
+    --surface:#FFFFFF;
+    --surface2:#F4ECE3;
+    --stroke:rgba(28,20,24,.09);
+    --stroke2:rgba(28,20,24,.06);
+    --text:#1C1418;
+    --muted:#6E6172;
+    --primary:#E8643C;
+    --primary2:#F08A5D;
+    --primary-ink:#FFFFFF;
+    --sky:#0284C7;
+    --violet:#7C3AED;
+    --green:#16A34A;
+    --red:#DC2626;
+    --shadow:0 30px 80px -40px rgba(70,40,30,.30);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:
+      radial-gradient(60% 50% at 15% 0%, rgba(255,176,103,.10), transparent 60%),
+      radial-gradient(55% 45% at 92% 16%, rgba(255,122,107,.10), transparent 60%),
+      var(--bg);
+    min-height:100vh;
+    display:flex; justify-content:center; align-items:flex-start;
+    padding:40px 24px 90px;
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+  }
+  .stage{width:400px;max-width:100%}
+
+  /* preview toolbar */
+  .toolbar{display:flex;align-items:center;gap:6px;margin:0 4px 18px;font-size:12.5px;color:var(--muted)}
+  .toolbar .label{font-weight:600;letter-spacing:.02em;margin-right:4px}
+  .seg{
+    font:inherit;font-size:12.5px;font-weight:600;color:var(--muted);
+    background:var(--surface);border:1px solid var(--stroke);border-radius:10px;
+    padding:7px 12px;cursor:pointer;transition:.18s ease;
+  }
+  .seg:hover{color:var(--text)}
+  .seg.active{color:var(--primary-ink);background:linear-gradient(135deg,var(--primary),var(--primary2));border-color:transparent}
+  .toolbar .spacer{flex:1}
+
+  /* phone */
+  .phone{
+    position:relative;
+    background:linear-gradient(180deg,#241a2c,#0c0911);
+    border:1px solid rgba(255,255,255,.10);
+    border-radius:46px;padding:10px;
+    box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  [data-theme="light"] .phone{background:linear-gradient(180deg,#ffffff,#e7ded3);border-color:rgba(28,20,24,.12)}
+  .phone-screen{position:relative;background:var(--screen);border-radius:38px;overflow:hidden;padding:0 0 10px}
+  .notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:96px;height:22px;border-radius:0 0 16px 16px;background:#000;z-index:30}
+  .statusbar{display:flex;align-items:center;justify-content:space-between;padding:14px 24px 2px;font-size:12.5px;font-weight:600;letter-spacing:.02em}
+  .sb-right{display:flex;align-items:center;gap:6px;opacity:.9}
+  .sb-right svg{display:block}
+
+  .content{padding:6px 18px 0}
+
+  /* brand */
+  .brand{display:flex;align-items:center;gap:11px;padding:14px 2px 16px}
+  .logo{
+    width:42px;height:42px;border-radius:14px;flex:none;
+    background:linear-gradient(140deg,var(--primary),var(--primary2));
+    display:grid;place-items:center;color:var(--primary-ink);
+    box-shadow:0 10px 24px -8px rgba(255,122,107,.65);
+  }
+  .logo svg{width:24px;height:24px}
+  .brand .name{font-size:18px;font-weight:800;letter-spacing:-.02em;line-height:1.05}
+  .brand .tag{font-size:12px;color:var(--muted);margin-top:2px}
+  .brand .icons{margin-left:auto;display:flex;gap:8px}
+  .icon-btn{
+    width:38px;height:38px;border-radius:12px;
+    background:var(--surface);border:1px solid var(--stroke);
+    color:var(--text);display:grid;place-items:center;cursor:pointer;
+  }
+  .icon-btn svg{width:18px;height:18px}
+  .icon-btn.on{color:var(--primary);border-color:rgba(255,176,103,.4)}
+
+  /* hero */
+  .hero{
+    position:relative;overflow:hidden;border-radius:28px;padding:18px;
+    background:
+      radial-gradient(110% 90% at 92% -10%, rgba(255,176,103,.28), transparent 55%),
+      radial-gradient(110% 90% at -10% 112%, rgba(255,122,107,.24), transparent 55%),
+      linear-gradient(160deg,#201626,#140f1c);
+    border:1px solid rgba(255,255,255,.10);
+    box-shadow:0 24px 60px -30px rgba(255,122,107,.45), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  [data-theme="light"] .hero{
+    background:
+      radial-gradient(110% 90% at 92% -10%, rgba(232,100,60,.16), transparent 55%),
+      radial-gradient(110% 90% at -10% 112%, rgba(240,138,93,.14), transparent 55%),
+      linear-gradient(160deg,#ffffff,#fdf1ea);
+    border-color:rgba(232,100,60,.16);
+    box-shadow:0 24px 60px -34px rgba(232,100,60,.35);
+  }
+  .hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .eyebrow{display:flex;align-items:center;gap:7px;font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--primary)}
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 4px rgba(255,176,103,.16)}
+  .screen.running .eyebrow .dot{animation:blink 1.6s ease-in-out infinite}
+  @keyframes blink{50%{opacity:.3}}
+  .live-pill{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+  [data-theme="light"] .live-pill{background:rgba(28,20,24,.05);border-color:rgba(28,20,24,.08)}
+  .live-pill .pulse{width:7px;height:7px;border-radius:50%;background:var(--green)}
+  .screen.running .live-pill .pulse{box-shadow:0 0 0 4px rgba(74,222,128,.18);animation:blink 1.6s infinite}
+
+  .hero-main{display:flex;align-items:center;gap:12px;margin-top:14px}
+  .hero-copy{flex:1;min-width:0}
+  .np-label{font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+  .hero h1{margin:0;font-size:26px;line-height:1.06;letter-spacing:-.035em;font-weight:800}
+  .hero .sub{margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+
+  /* orbit */
+  .orbit{position:relative;width:112px;height:112px;flex:none}
+  .orbit .ring{position:absolute;inset:0;border-radius:50%;border:1.5px dashed rgba(255,176,103,.38);animation:spin 26s linear infinite}
+  .orbit .ring2{position:absolute;inset:17px;border-radius:50%;border:1px solid rgba(125,211,252,.22);animation:spin 18s linear infinite reverse}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .orbit .core{
+    position:absolute;inset:0;margin:auto;width:46px;height:46px;border-radius:16px;
+    background:linear-gradient(140deg,var(--primary),var(--primary2));
+    display:grid;place-items:center;color:var(--primary-ink);
+    box-shadow:0 12px 26px -8px rgba(255,122,107,.7);
+  }
+  .orbit .core svg{width:22px;height:22px}
+  .orbit .dev{
+    position:absolute;width:30px;height:30px;border-radius:50%;
+    display:grid;place-items:center;background:var(--surface2);
+    border:1px solid var(--stroke);color:var(--sky);
+    box-shadow:0 6px 16px -6px rgba(0,0,0,.6);
+  }
+  .orbit .dev svg{width:15px;height:15px}
+  .orbit .dev.wired{left:-2px;bottom:8px;color:var(--primary)}
+  .orbit .dev.bt{right:-2px;top:8px;color:var(--sky)}
+  .screen.running .orbit .core{animation:breathe 2.4s ease-in-out infinite}
+  @keyframes breathe{50%{box-shadow:0 12px 34px -6px rgba(255,122,107,.95)}}
+
+  .cta{
+    width:100%;margin-top:16px;display:flex;align-items:center;justify-content:center;gap:9px;
+    height:54px;border:0;border-radius:17px;cursor:pointer;
+    font:inherit;font-size:15px;font-weight:800;letter-spacing:-.01em;
+    color:var(--primary-ink);
+    background:linear-gradient(135deg,var(--primary),var(--primary2));
+    box-shadow:0 14px 30px -12px rgba(255,122,107,.6), inset 0 1px 0 rgba(255,255,255,.35);
+    transition:transform .15s ease;
+  }
+  .cta:active{transform:scale(.985)}
+  .cta.stop{color:#fff;background:linear-gradient(135deg,#F87171,#EF4444);box-shadow:0 14px 30px -12px rgba(239,68,68,.55), inset 0 1px 0 rgba(255,255,255,.22)}
+  .cta svg{width:18px;height:18px}
+
+  .hero-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;min-height:26px}
+  .link-btn{background:none;border:0;color:var(--muted);font:inherit;font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center;cursor:pointer;padding:5px 2px}
+  .link-btn svg{width:15px;height:15px}
+  .timer-inline{display:none;font-variant-numeric:tabular-nums;font-size:13px;font-weight:800;color:var(--text)}
+  .screen.running .timer-inline{display:block}
+  .screen.running #fileBtn{display:none}
+  .screen.running #sleepLink{display:flex}
+  #sleepLink{display:none}
+
+  .tech{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  .tech span{display:inline-flex;gap:5px;align-items:center;font-size:10.5px;font-weight:600;color:var(--muted);padding:5px 9px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+  [data-theme="light"] .tech span{background:rgba(28,20,24,.04);border-color:rgba(28,20,24,.07)}
+  .tech b{color:var(--text);font-weight:800}
+
+  /* sections */
+  .section{margin-top:20px}
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:0 4px 10px}
+  .sec-head h2{margin:0;font-size:15.5px;font-weight:800;letter-spacing:-.02em}
+  .sec-head .hint{font-size:11.5px;font-weight:700;color:var(--green)}
+
+  .card{border-radius:22px;background:var(--surface);border:1px solid var(--stroke);box-shadow:0 14px 34px -28px rgba(0,0,0,.9);overflow:hidden}
+
+  .dev-row{padding:14px 15px 13px}
+  .dev-row + .dev-row{border-top:1px solid var(--stroke2)}
+  .dev-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .dev-icon{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center}
+  .dev-icon.wired{background:rgba(255,176,103,.14);color:var(--primary)}
+  .dev-icon.bt{background:rgba(125,211,252,.14);color:var(--sky)}
+  .dev-icon svg{width:20px;height:20px}
+  .dev-name{font-size:13.5px;font-weight:800;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dev-sub{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);margin-top:2px}
+  .dev-sub .d{width:5px;height:5px;border-radius:50%;background:var(--green)}
+  .dev-value{margin-left:auto;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text)}
+  .dev-value.boost{color:var(--primary)}
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:7px;border-radius:99px;outline:none;margin:0;
+    background:linear-gradient(90deg,var(--primary) 0%,var(--primary) var(--fill,100%),rgba(127,127,127,.22) var(--fill,100%));
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;
+    background:#fff;border:0;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35),0 0 0 4px rgba(255,176,103,.18);
+  }
+  input[type=range].sky{background:linear-gradient(90deg,var(--sky) 0%,var(--sky) var(--fill,100%),rgba(127,127,127,.22) var(--fill,100%))}
+  input[type=range].sky::-webkit-slider-thumb{box-shadow:0 2px 8px rgba(0,0,0,.35),0 0 0 4px rgba(125,211,252,.20)}
+
+  /* advanced */
+  .adv{width:100%;display:flex;align-items:center;gap:12px;padding:14px 15px;background:var(--surface);border:1px solid var(--stroke);border-radius:20px;font:inherit;color:var(--text);text-align:left;cursor:pointer}
+  .adv:hover{background:var(--surface2)}
+  .adv .ico{width:36px;height:36px;border-radius:11px;flex:none;display:grid;place-items:center;background:var(--surface2);color:var(--violet)}
+  .adv .ico svg{width:18px;height:18px}
+  .adv .txt{flex:1;min-width:0}
+  .adv .txt b{display:block;font-size:13px;font-weight:800;letter-spacing:-.01em}
+  .adv .txt small{display:block;font-size:10.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .adv .chev{width:16px;height:16px;color:var(--muted);flex:none}
+
+  .tip{display:flex;align-items:center;gap:7px;justify-content:center;margin-top:14px;font-size:11px;color:var(--muted)}
+  .tip b{color:var(--text);font-weight:700}
+
+  .foot{text-align:center;font-size:10.5px;color:var(--muted);opacity:.65;padding:18px 0 4px;letter-spacing:.04em}
+  .home-indicator{width:120px;height:5px;border-radius:99px;background:var(--text);opacity:.16;margin:8px auto 2px}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="toolbar">
+    <span class="label">Preview</span>
+    <button class="seg active" data-view="idle">Idle</button>
+    <button class="seg" data-view="running">Playing</button>
+    <span class="spacer"></span>
+    <button class="seg" id="themeBtn">☀︎ Light</button>
+  </div>
+
+  <div class="phone">
+    <div class="notch"></div>
+    <div class="phone-screen screen" id="screen">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="sb-right">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 11.2 5.4 8.4a3.7 3.7 0 0 1 5.2 0L8 11.2Zm0-4.4a6.6 6.6 0 0 0-4.7 1.9L1.7 7A9 9 0 0 1 8 4.4 9 9 0 0 1 14.3 7l-1.6 1.7A6.6 6.6 0 0 0 8 6.8Zm0-4.4a11 11 0 0 0-7.8 3.2L0 3.9A13.4 13.4 0 0 1 8 .8a13.4 13.4 0 0 1 8 3.1l-1.2 1.7A11 11 0 0 0 8 2.4Z"/></svg>
+          <svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x=".8" y="1.2" width="19" height="9.6" rx="3" stroke="currentColor" stroke-width="1.3" opacity=".5"/><rect x="2.8" y="3.2" width="12.5" height="5.6" rx="1.6" fill="currentColor"/><path d="M21.4 4v4c1-.3 1.6-1 1.6-2s-.6-1.7-1.6-2Z" fill="currentColor" opacity=".6"/></svg>
+        </span>
+      </div>
+
+      <div class="content">
+        <!-- brand -->
+        <header class="brand">
+          <div class="logo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5v5.2a6 6 0 0 0 6 6"/>
+              <path d="M18 3.5v5.2a6 6 0 0 1-6 6"/>
+              <circle cx="12" cy="18.7" r="1.8" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <div>
+            <div class="name">DualAudio</div>
+            <div class="tag">One song. Two ears.</div>
+          </div>
+          <div class="icons">
+            <button class="icon-btn" id="sleepIcon" aria-label="Sleep mode" title="Sleep mode">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/></svg>
+            </button>
+            <button class="icon-btn" aria-label="Settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- hero -->
+        <section class="hero">
+          <div class="hero-top">
+            <div class="eyebrow"><span class="dot"></span><span id="eyebrowText">Ready to play</span></div>
+            <div class="live-pill"><span class="pulse"></span><span id="liveText">2 devices</span></div>
+          </div>
+
+          <div class="hero-main">
+            <div class="hero-copy">
+              <div class="np-label">Now playing</div>
+              <h1 id="heroTitle">Your music,<br>in both ears.</h1>
+              <p class="sub" id="heroSub">Stream any app to wired and Bluetooth at the same time.</p>
+            </div>
+            <div class="orbit" aria-hidden="true">
+              <span class="ring"></span>
+              <span class="ring2"></span>
+              <span class="dev wired">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 14v-1.6a8 8 0 0 1 16 0V14"/><rect x="2.6" y="13.5" width="4.6" height="7.2" rx="2.2"/><rect x="16.8" y="13.5" width="4.6" height="7.2" rx="2.2"/></svg>
+              </span>
+              <span class="dev bt">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7.5 17 16.5 12 21V3l5 4.5L7 16.5"/></svg>
+              </span>
+              <span class="core">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.5 18.5h3"/></svg>
+              </span>
+            </div>
+          </div>
+
+          <button class="cta" id="primaryBtn">
+            <svg viewBox="0 0 24 24" fill="currentColor" id="primaryIcon"><path d="M8 5v14l11-7z"/></svg>
+            <span id="primaryText">Start dual audio</span>
+          </button>
+
+          <div class="hero-foot">
+            <button class="link-btn" id="fileBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              Choose a file
+            </button>
+            <button class="link-btn" id="sleepLink">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/></svg>
+              Sleep mode
+            </button>
+            <span class="timer-inline" id="timer">00:12:48</span>
+          </div>
+
+          <div class="tech">
+            <span>Sync <b>100 ms</b></span>
+            <span><b>48 kHz</b> stereo</span>
+            <span>Buffer <b>20 ms</b></span>
+          </div>
+        </section>
+
+        <!-- your ears + volume -->
+        <section class="section">
+          <div class="sec-head">
+            <h2>Your ears</h2>
+            <span class="hint">2 of 2 connected</span>
+          </div>
+          <div class="card">
+            <div class="dev-row">
+              <div class="dev-head">
+                <div class="dev-icon wired">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 14v-1.6a8 8 0 0 1 16 0V14"/><rect x="2.6" y="13.5" width="4.6" height="7.2" rx="2.2"/><rect x="16.8" y="13.5" width="4.6" height="7.2" rx="2.2"/></svg>
+                </div>
+                <div style="min-width:0">
+                  <div class="dev-name">3.5mm Wired</div>
+                  <div class="dev-sub"><span class="d"></span>Connected · Phone Audio</div>
+                </div>
+                <div class="dev-value" id="vol1val">100%</div>
+              </div>
+              <input type="range" min="0" max="100" value="100" id="vol1" style="--fill:100%">
+            </div>
+
+            <div class="dev-row">
+              <div class="dev-head">
+                <div class="dev-icon bt">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7.5 17 16.5 12 21V3l5 4.5L7 16.5"/></svg>
+                </div>
+                <div style="min-width:0">
+                  <div class="dev-name">Wireless Headphones</div>
+                  <div class="dev-sub"><span class="d"></span>Connected · Wireless</div>
+                </div>
+                <div class="dev-value" id="vol2val">80%</div>
+              </div>
+              <input type="range" class="sky" min="0" max="120" value="80" id="vol2" style="--fill:66.6%">
+            </div>
+          </div>
+        </section>
+
+        <!-- advanced -->
+        <section class="section">
+          <button class="adv">
+            <span class="ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2.2"/><circle cx="8" cy="16" r="2.2"/></svg>
+            </span>
+            <span class="txt">
+              <b>Advanced controls</b>
+              <small>Mirror mode · latency · telemetry</small>
+            </span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </section>
+
+        <div class="tip">💡 <b>Wired first, then Bluetooth</b> — both stay active.</div>
+
+        <div class="foot">DualAudio · v1.0</div>
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screen = document.getElementById('screen');
+
+  const states = {
+    idle: {
+      eyebrow: 'Ready to play',
+      live: '2 devices',
+      title: 'Your music,<br>in both ears.',
+      sub: 'Stream any app to wired and Bluetooth at the same time.',
+      primary: 'Start dual audio',
+      primaryIcon: '<path d="M8 5v14l11-7z"/>'
+    },
+    running: {
+      eyebrow: 'Live session',
+      live: 'On air',
+      title: 'System audio',
+      sub: 'Everything on your phone, mirrored to both outputs.',
+      primary: 'Stop session',
+      primaryIcon: '<rect x="7" y="7" width="10" height="10" rx="2.2"/>'
+    }
+  };
+
+  function setState(name) {
+    const s = states[name];
+    const running = name === 'running';
+    screen.classList.toggle('running', running);
+    document.getElementById('eyebrowText').textContent = s.eyebrow;
+    document.getElementById('liveText').textContent = s.live;
+    document.getElementById('heroTitle').innerHTML = s.title;
+    document.getElementById('heroSub').textContent = s.sub;
+    document.getElementById('primaryText').textContent = s.primary;
+    document.getElementById('primaryIcon').innerHTML = s.primaryIcon;
+    document.getElementById('primaryIcon').setAttribute('fill', 'currentColor');
+    document.getElementById('primaryBtn').classList.toggle('stop', running);
+    document.querySelectorAll('[data-view]').forEach(b =>
+      b.classList.toggle('active', b.dataset.view === name)
+    );
+  }
+
+  document.querySelectorAll('[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => setState(btn.dataset.view));
+  });
+
+  // live timer
+  let seconds = 768;
+  const timerEl = document.getElementById('timer');
+  function renderTimer() {
+    const h = String(Math.floor(seconds / 3600)).padStart(2, '0');
+    const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+    const s = String(seconds % 60).padStart(2, '0');
+    timerEl.textContent = `${h}:${m}:${s}`;
+  }
+  renderTimer();
+  setInterval(() => {
+    if (screen.classList.contains('running')) { seconds++; renderTimer(); }
+  }, 1000);
+
+  // theme toggle
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    themeBtn.textContent = light ? '☾ Dark' : '☀︎ Light';
+  });
+
+  // sliders
+  function wireSlider(input, label, max) {
+    const update = () => {
+      const v = Number(input.value);
+      label.textContent = v + '%';
+      label.classList.toggle('boost', v > 100);
+      input.style.setProperty('--fill', (v / max * 100) + '%');
+    };
+    input.addEventListener('input', update);
+    update();
+  }
+  wireSlider(document.getElementById('vol1'), document.getElementById('vol1val'), 100);
+  wireSlider(document.getElementById('vol2'), document.getElementById('vol2val'), 120);
+
+  // sleep icon toggle
+  const sleepIcon = document.getElementById('sleepIcon');
+  sleepIcon.addEventListener('click', () => sleepIcon.classList.toggle('on'));
+
+  // deep-link state for screenshots
+  const params = new URLSearchParams(location.search);
+  const hash = location.hash.replace('#', '');
+  const stateParam = params.get('state') || hash;
+  if (stateParam.includes('running')) setState('running');
+  if (params.get('theme') === 'light' || hash.includes('light')) {
+    document.documentElement.dataset.theme = 'light';
+    themeBtn.textContent = '☾ Dark';
+  }
+</script>
+</body>
+</html>

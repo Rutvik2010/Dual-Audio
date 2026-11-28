@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualAudio — Studio</title>
+<style>
+  :root{
+    --bg:#15120F;
+    --panel:#1D1916;
+    --panel-2:#241F1A;
+    --line:#332C26;
+    --cream:#EFE7D9;
+    --muted:#9A8F80;
+    --accent:#C0633E;
+    --accent-dim:#7A4230;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:#0C0A09;min-height:100vh;display:flex;justify-content:center;
+    align-items:flex-start;padding:40px 24px 90px;color:var(--cream);
+    -webkit-font-smoothing:antialiased;
+  }
+  .serif{font-family:Georgia,"Iowan Old Style","Times New Roman",serif}
+  .mono{font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .stage{width:400px;max-width:100%}
+
+  .toolbar{display:flex;align-items:center;gap:6px;margin:0 2px 16px;font-size:12px;color:var(--muted)}
+  .toolbar .label{font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-right:4px}
+  .seg{font:inherit;font-size:12px;font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:0;padding:6px 11px;cursor:pointer}
+  .seg:hover{color:var(--cream)}
+  .seg.active{color:#15120F;background:var(--cream);border-color:var(--cream)}
+
+  .phone{background:#000;border:1px solid #2A2521;border-radius:34px;padding:9px;box-shadow:0 30px 70px -30px rgba(0,0,0,.9)}
+  .screen{position:relative;background:var(--bg);border-radius:26px;overflow:hidden;padding-bottom:6px}
+  .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:88px;height:20px;border-radius:0 0 12px 12px;background:#000;z-index:30}
+
+  .statusbar{display:flex;align-items:center;justify-content:space-between;padding:13px 22px 2px;font-size:11.5px;font-weight:600;color:var(--cream)}
+  .sb-right{display:flex;align-items:center;gap:6px;opacity:.75}
+  .sb-right svg{display:block}
+
+  .content{padding:0 22px}
+
+  /* masthead */
+  .mast{display:flex;align-items:center;justify-content:space-between;padding:20px 0 10px}
+  .mark{display:flex;align-items:center;gap:8px}
+  .led{width:6px;height:6px;border-radius:50%;background:var(--muted);transition:.2s}
+  .running .led{background:#7FA36A;box-shadow:0 0 0 3px rgba(127,163,106,.14)}
+  .mark span{font-size:9px;font-weight:700;letter-spacing:.22em;text-transform:uppercase}
+  .session-tag{font-size:9px;font-weight:700;letter-spacing:.18em;color:var(--muted)}
+  .double{height:3px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+
+  /* hero */
+  .hero{padding:26px 0 0}
+  .hero h1{font-size:41px;line-height:.98;letter-spacing:-.025em;margin:0;font-weight:400}
+  .hero h1 em{font-style:italic;color:var(--accent)}
+  .clock{display:flex;align-items:baseline;gap:10px;margin-top:18px}
+  .clock .time{font-size:23px;font-weight:600;letter-spacing:.02em}
+  .clock .tag{font-size:8.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+
+  /* transport */
+  .transport{margin-top:22px;display:flex;gap:8px}
+  .play{
+    flex:1;height:56px;background:var(--accent);color:#150F0C;border:0;border-radius:0;
+    display:flex;align-items:center;justify-content:center;gap:11px;cursor:pointer;
+    font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;
+    transition:background .15s;
+  }
+  .play:hover{background:#CE7050}
+  .play.stop{background:var(--cream);color:#15120F}
+  .play svg{display:block}
+  .icon-btn{width:56px;height:56px;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line);color:var(--cream);cursor:pointer}
+  .icon-btn:hover{background:var(--panel-2)}
+
+  .file{display:flex;width:100%;justify-content:space-between;align-items:center;margin-top:12px;background:none;border:0;padding:2px 0;color:var(--muted);font:inherit;font-size:11.5px;cursor:pointer}
+  .file:hover{color:var(--cream)}
+  .file span:last-child{font-size:13px}
+
+  /* channels */
+  .section-rule{display:flex;align-items:center;gap:10px;margin:26px 0 0}
+  .section-rule .t{font-size:8.5px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+  .section-rule .l{flex:1;height:1px;background:var(--line)}
+
+  .ch{padding:16px 0 15px;border-bottom:1px solid var(--line)}
+  .ch-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .ch-name{font-size:19px;line-height:1.15;letter-spacing:-.01em}
+  .ch-val{font-size:11px;font-weight:700;color:var(--accent)}
+  .ch-meta{display:flex;align-items:center;gap:7px;margin-top:5px;font-size:9.5px;letter-spacing:.06em;color:var(--muted)}
+  .dot{width:3px;height:3px;border-radius:50%;background:var(--muted);opacity:.6}
+  .bars{display:flex;gap:3px;margin-top:13px;height:22px;align-items:flex-end}
+  .bars i{flex:1;background:var(--panel-2);height:100%;transition:background .12s}
+  .bars i.on{background:var(--accent)}
+  .bars i.hot{background:var(--cream)}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:1px;outline:none;margin:12px 0 0;background:var(--line)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:3px;height:13px;border-radius:0;background:var(--cream);border:0;cursor:pointer}
+
+  /* data grid */
+  .data{display:grid;grid-template-columns:repeat(3,1fr);margin-top:0;border-bottom:1px solid var(--line)}
+  .data div{padding:15px 0 14px;border-right:1px solid var(--line)}
+  .data div:not(:first-child){padding-left:14px}
+  .data div:last-child{border-right:0;padding-right:0}
+  .data dt{font-size:8px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+  .data dd{margin:0;font-size:15px;font-weight:600;letter-spacing:.01em}
+  .data dd small{font-size:10px;color:var(--muted);font-weight:500;margin-left:1px}
+
+  /* footer */
+  .foot{display:flex;align-items:center;justify-content:space-between;padding:16px 0 10px;font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .foot button{background:none;border:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;display:flex;align-items:center;gap:7px}
+  .foot button:hover{color:var(--cream)}
+  .home-indicator{width:110px;height:4px;border-radius:99px;background:var(--cream);opacity:.18;margin:8px auto 4px}
+  body.shot{padding:0}
+  body.shot .toolbar{display:none}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="toolbar">
+    <span class="label">State</span>
+    <button class="seg active" data-view="idle">Idle</button>
+    <button class="seg" data-view="running">Playing</button>
+  </div>
+
+  <div class="phone">
+    <div class="screen" id="screen">
+      <div class="notch"></div>
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="sb-right">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 11.2 5.4 8.4a3.7 3.7 0 0 1 5.2 0L8 11.2Zm0-4.4a6.6 6.6 0 0 0-4.7 1.9L1.7 7A9 9 0 0 1 8 4.4 9 9 0 0 1 14.3 7l-1.6 1.7A6.6 6.6 0 0 0 8 6.8Zm0-4.4a11 11 0 0 0-7.8 3.2L0 3.9A13.4 13.4 0 0 1 8 .8a13.4 13.4 0 0 1 8 3.1l-1.2 1.7A11 11 0 0 0 8 2.4Z"/></svg>
+          <svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x=".8" y="1.2" width="19" height="9.6" rx="2" stroke="currentColor" stroke-width="1.3" opacity=".5"/><rect x="2.8" y="3.2" width="12.5" height="5.6" rx="1" fill="currentColor"/><path d="M21.4 4v4c1-.3 1.6-1 1.6-2s-.6-1.7-1.6-2Z" fill="currentColor" opacity=".6"/></svg>
+        </span>
+      </div>
+
+      <div class="content">
+        <div class="mast">
+          <div class="mark"><span class="led"></span><span>Dual Audio</span></div>
+          <div class="session-tag mono" id="sessionTag">SESSION 01</div>
+        </div>
+        <div class="double"></div>
+
+        <section class="hero">
+          <h1 class="serif">Listen<br><em>together.</em></h1>
+          <div class="clock">
+            <span class="time mono" id="time">00:00</span>
+            <span class="tag" id="stateTag">idle · system audio</span>
+          </div>
+        </section>
+
+        <div class="transport">
+          <button class="play" id="play">
+            <svg id="playIcon" width="11" height="12" viewBox="0 0 11 12" fill="currentColor"><path d="M0 0l11 6-11 6z"/></svg>
+            <span id="playLabel">Start session</span>
+          </button>
+          <button class="icon-btn" aria-label="Mirror mode">
+            <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 8.5h13M11 4l4 4.5-4 4.5"/></svg>
+          </button>
+        </div>
+        <button class="file"><span>Or play a local file</span><span>→</span></button>
+
+        <div class="section-rule"><span class="t">Outputs · 02</span><span class="l"></span></div>
+        <section>
+          <div class="ch">
+            <div class="ch-top">
+              <span class="ch-name serif">Wired headphones</span>
+              <span class="ch-val mono" id="v1">100%</span>
+            </div>
+            <div class="ch-meta"><span>3.5 mm jack</span><span class="dot"></span><span>Phone Audio</span></div>
+            <div class="bars" id="bars1"></div>
+            <input type="range" min="0" max="100" value="100" id="vol1">
+          </div>
+          <div class="ch">
+            <div class="ch-top">
+              <span class="ch-name serif">Wireless Headphones</span>
+              <span class="ch-val mono" id="v2">80%</span>
+            </div>
+            <div class="ch-meta"><span>Bluetooth A2DP</span><span class="dot"></span><span>wireless</span></div>
+            <div class="bars" id="bars2"></div>
+            <input type="range" min="0" max="120" value="80" id="vol2">
+          </div>
+        </section>
+
+        <dl class="data">
+          <div><dt class="mono">Sync</dt><dd class="mono">100<small>ms</small></dd></div>
+          <div><dt class="mono">Sample</dt><dd class="mono">48<small>kHz</small></dd></div>
+          <div><dt class="mono">Buffer</dt><dd class="mono">20<small>ms</small></dd></div>
+        </dl>
+
+        <div class="foot">
+          <button>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="6" r="2"/><path d="M6 .8v1.6M6 9.6v1.6M.8 6h1.6M9.6 6h1.6M2.3 2.3l1.1 1.1M8.6 8.6l1.1 1.1M9.7 2.3L8.6 3.4M3.4 8.6l-1.1 1.1"/></svg>
+            Settings
+          </button>
+          <span id="footNote">±0 ms drift</span>
+        </div>
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screen = document.getElementById('screen');
+  const N = 30;
+
+  function buildBars(el){
+    for(let i=0;i<N;i++) el.appendChild(document.createElement('i'));
+    return [...el.children];
+  }
+  const b1 = buildBars(document.getElementById('bars1'));
+  const b2 = buildBars(document.getElementById('bars2'));
+
+  function paint(bars, level, hotFrom){
+    const lit = Math.round(level * N);
+    bars.forEach((b,i)=>{
+      b.classList.toggle('on', i < lit);
+      b.classList.toggle('hot', i < lit && i >= hotFrom);
+    });
+  }
+  function idle(){
+    paint(b1, 0, N); paint(b2, 0, N);
+  }
+  idle();
+
+  let seconds = 48;
+  function fmt(s){
+    const m = String(Math.floor(s/60)).padStart(2,'0');
+    const ss = String(s%60).padStart(2,'0');
+    return `${m}:${ss}`;
+  }
+  setInterval(()=>{
+    if(!screen.classList.contains('running')) return;
+    seconds++;
+    document.getElementById('time').textContent = fmt(seconds);
+    paint(b1, 0.5 + Math.random()*0.3, 26);
+    paint(b2, 0.42 + Math.random()*0.34, 25);
+  }, 500);
+
+  document.getElementById('play').addEventListener('click', ()=>{
+    setState(screen.classList.contains('running') ? 'idle' : 'running');
+  });
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', ()=> setState(b.dataset.view)));
+
+  function setState(name){
+    const running = name === 'running';
+    screen.classList.toggle('running', running);
+    document.getElementById('playLabel').textContent = running ? 'Stop session' : 'Start session';
+    document.getElementById('play').classList.toggle('stop', running);
+    document.getElementById('playIcon').innerHTML = running
+      ? '<rect width="11" height="11"/>'
+      : '<path d="M0 0l11 6-11 6z"/>';
+    document.getElementById('stateTag').textContent = running ? 'live · system audio' : 'idle · system audio';
+    document.getElementById('sessionTag').textContent = running ? 'SESSION 01 · REC' : 'SESSION 01';
+    document.getElementById('footNote').textContent = running ? '±0 ms drift' : 'ready';
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    if(!running){ seconds = 0; document.getElementById('time').textContent = '00:00'; idle(); }
+    else { document.getElementById('time').textContent = fmt(seconds); paint(b1, .6, 26); paint(b2, .5, 25); }
+  }
+
+  function wire(input, label, max){
+    const update = ()=>{
+      const v = Number(input.value);
+      label.textContent = v + '%';
+    };
+    input.addEventListener('input', update); update();
+  }
+  wire(document.getElementById('vol1'), document.getElementById('v1'), 100);
+  wire(document.getElementById('vol2'), document.getElementById('v2'), 120);
+
+  if(location.hash.includes('shot')) document.body.classList.add('shot');
+  if(location.hash.includes('running')) setState('running');
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
+# Rust build output (large .so/.rlib artifacts) must never be committed.
+/rust-audio/target/
+# BLA generated hardening mirror/seed files.
+.bla-hardened/
+.blarc
+# Local test recordings / screenshots.
+*.wav
+/screen_ui*.png

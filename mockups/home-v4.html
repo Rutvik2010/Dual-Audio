@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualAudio — Hardware</title>
+<style>
+  :root{
+    --page:#050505;
+    --screen:#0B0B0B;
+    --panel:#101010;
+    --panel2:#161616;
+    --line:#242424;
+    --line2:#1B1B1B;
+    --text:#EDEDED;
+    --muted:#8C8C8C;
+    --dim:#5A5A5A;
+    --amber:#FFB000;
+    --amber-ink:#1A1200;
+    --cyan:#7FB6C9;
+    --green:#7BE38B;
+    --red:#E5484D;
+  }
+  [data-theme="light"]{
+    --page:#D7D7D3;
+    --screen:#EDEDEA;
+    --panel:#F7F7F5;
+    --panel2:#E7E7E3;
+    --line:#CFCFCA;
+    --line2:#DEDED9;
+    --text:#141414;
+    --muted:#5E5E5A;
+    --dim:#8A8A85;
+    --amber:#B45309;
+    --amber-ink:#FFFFFF;
+    --cyan:#2F6F80;
+    --green:#1F7A3A;
+    --red:#B42318;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--page);
+    min-height:100vh;
+    display:flex;justify-content:center;align-items:flex-start;
+    padding:40px 24px 90px;
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono{font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .stage{width:400px;max-width:100%}
+
+  /* preview toolbar */
+  .toolbar{display:flex;align-items:center;gap:6px;margin:0 2px 16px;font-size:12px;color:var(--muted)}
+  .toolbar .label{font-weight:600;letter-spacing:.04em;margin-right:4px;text-transform:uppercase;font-size:10px}
+  .seg{
+    font:inherit;font-size:12px;font-weight:600;color:var(--muted);
+    background:var(--panel);border:1px solid var(--line);border-radius:4px;
+    padding:6px 11px;cursor:pointer;
+  }
+  .seg:hover{color:var(--text)}
+  .seg.active{color:var(--amber-ink);background:var(--amber);border-color:var(--amber)}
+  .toolbar .spacer{flex:1}
+
+  /* phone */
+  .phone{
+    position:relative;
+    background:#1A1A1A;
+    border:1px solid #2A2A2A;
+    border-radius:34px;
+    padding:9px;
+    box-shadow:0 30px 70px -30px rgba(0,0,0,.9);
+  }
+  [data-theme="light"] .phone{background:#C9C9C4;border-color:#B4B4AE}
+  .phone-screen{position:relative;background:var(--screen);border-radius:26px;overflow:hidden;padding:0 0 8px}
+  .notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:88px;height:20px;border-radius:0 0 12px 12px;background:#000;z-index:30}
+  .statusbar{display:flex;align-items:center;justify-content:space-between;padding:13px 22px 2px;font-size:11.5px;font-weight:600;letter-spacing:.02em}
+  .sb-right{display:flex;align-items:center;gap:6px;opacity:.85}
+  .sb-right svg{display:block}
+
+  .content{padding:6px 18px 0}
+
+  /* header */
+  .head{display:flex;align-items:flex-start;gap:12px;padding:16px 2px 18px}
+  .wordmark{font-size:14px;font-weight:700;letter-spacing:.22em;line-height:1}
+  .head .sub{margin-top:6px;font-size:8.5px;font-weight:600;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+  .head .icons{margin-left:auto;display:flex;gap:6px}
+  .icon-btn{
+    width:34px;height:34px;border-radius:4px;
+    background:transparent;border:1px solid var(--line);
+    color:var(--muted);display:grid;place-items:center;cursor:pointer;
+  }
+  .icon-btn:hover{color:var(--text);border-color:var(--dim)}
+  .icon-btn.on{color:var(--amber);border-color:var(--amber)}
+  .icon-btn svg{width:16px;height:16px}
+
+  /* panel primitives */
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+  .line{height:1px;background:var(--line2)}
+  .micro{font-size:8.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+
+  /* status panel */
+  .status{padding:15px 15px 13px}
+  .status-top{display:flex;align-items:center;justify-content:space-between}
+  .state{display:flex;align-items:center;gap:9px}
+  .led{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 7px rgba(123,227,139,.55);flex:none}
+  .led.off{background:#3A3A3A;box-shadow:none}
+  .led.amber{background:var(--amber);box-shadow:0 0 7px rgba(255,176,0,.55)}
+  .state b{font-size:20px;font-weight:600;letter-spacing:.06em;line-height:1}
+  .outs{font-size:10px;font-weight:700;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+
+  .meter-head{display:flex;align-items:baseline;justify-content:space-between;margin:18px 0 6px}
+  .meter-head .micro{color:var(--muted)}
+  .meter-db{font-size:10px;color:var(--muted)}
+  .meter{display:flex;gap:2px;height:13px}
+  .meter i{flex:1;background:#232323;border-radius:1px}
+  .meter i.on{background:var(--amber)}
+  .meter i.hot{background:var(--red)}
+  [data-theme="light"] .meter i{background:#D4D4CF}
+  [data-theme="light"] .meter i.on{background:var(--amber)}
+  .scale{display:flex;justify-content:space-between;margin-top:5px;font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-size:8px;color:var(--dim)}
+
+  .session{display:none;margin-top:12px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--amber)}
+  .screen.running .session{display:block}
+
+  .cta{
+    width:100%;margin-top:16px;height:52px;
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    border:0;border-radius:4px;cursor:pointer;
+    font:inherit;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--amber-ink);background:var(--amber);
+  }
+  .cta:hover{filter:brightness(1.05)}
+  .cta.stop{color:#fff;background:var(--red)}
+  .cta svg{width:15px;height:15px}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:15px;border-top:1px solid var(--line2);padding-top:11px}
+  .stats div{padding:0 10px}
+  .stats div:first-child{padding-left:0}
+  .stats div + div{border-left:1px solid var(--line2)}
+  .stats span{display:block;font-size:8px;font-weight:700;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+  .stats b{display:block;margin-top:4px;font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-size:12px;font-weight:600;color:var(--text);letter-spacing:-.01em}
+
+  /* section head */
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:22px 2px 8px}
+  .sec-head .t{font-size:9px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  .sec-head .ok{font-size:8.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--green)}
+
+  /* outputs */
+  .out{padding:13px 14px 14px}
+  .out-top{display:flex;align-items:center;gap:8px}
+  .out-kind{font-size:8.5px;font-weight:700;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+  .out-val{margin-left:auto;font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-size:12px;font-weight:600}
+  .out-name{margin-top:7px;font-size:13px;font-weight:600;letter-spacing:-.01em}
+  .out-sub{margin-top:2px;font-size:10px;color:var(--dim);letter-spacing:.02em}
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;
+    width:100%;height:3px;border-radius:1px;outline:none;margin:13px 0 0;
+    background:linear-gradient(90deg,var(--amber) 0%,var(--amber) var(--fill,100%),#262626 var(--fill,100%));
+  }
+  [data-theme="light"] input[type=range]{background:linear-gradient(90deg,var(--amber) 0%,var(--amber) var(--fill,100%),#D4D4CF var(--fill,100%))}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;
+    width:9px;height:18px;border-radius:1px;background:#EDEDED;border:1px solid #000;cursor:pointer;
+  }
+  input[type=range].cyan{background:linear-gradient(90deg,var(--cyan) 0%,var(--cyan) var(--fill,100%),#262626 var(--fill,100%))}
+  [data-theme="light"] input[type=range].cyan{background:linear-gradient(90deg,var(--cyan) 0%,var(--cyan) var(--fill,100%),#D4D4CF var(--fill,100%))}
+
+  /* rows */
+  .row{width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:none;border:0;font:inherit;color:var(--text);text-align:left;cursor:pointer}
+  .row:hover{background:var(--panel2)}
+  .row .txt{flex:1;min-width:0}
+  .row .txt b{display:block;font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .row .txt small{display:block;margin-top:4px;font-size:10.5px;color:var(--dim);letter-spacing:.02em}
+  .chev{width:14px;height:14px;color:var(--dim);flex:none}
+
+  .toggle{width:38px;height:20px;border-radius:3px;background:#242424;border:1px solid #333;position:relative;flex:none;cursor:pointer}
+  [data-theme="light"] .toggle{background:#D4D4CF;border-color:#C4C4BE}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:2px;background:#6A6A6A}
+  .toggle.on{background:var(--amber);border-color:var(--amber)}
+  .toggle.on::after{left:20px;background:var(--amber-ink)}
+
+  /* footer */
+  .foot{display:flex;align-items:center;gap:7px;margin:16px 2px 2px;font-size:8.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  .foot .led{width:5px;height:5px;box-shadow:none}
+  .foot .spacer{flex:1}
+  .home-indicator{width:110px;height:4px;border-radius:99px;background:var(--text);opacity:.14;margin:14px auto 2px}
+  body.shot{padding:0}
+  body.shot .toolbar{display:none}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="toolbar">
+    <span class="label">State</span>
+    <button class="seg active" data-view="idle">Idle</button>
+    <button class="seg" data-view="running">Playing</button>
+    <span class="spacer"></span>
+    <button class="seg" id="themeBtn">Silver</button>
+  </div>
+
+  <div class="phone">
+    <div class="notch"></div>
+    <div class="phone-screen screen" id="screen">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="sb-right">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 11.2 5.4 8.4a3.7 3.7 0 0 1 5.2 0L8 11.2Zm0-4.4a6.6 6.6 0 0 0-4.7 1.9L1.7 7A9 9 0 0 1 8 4.4 9 9 0 0 1 14.3 7l-1.6 1.7A6.6 6.6 0 0 0 8 6.8Zm0-4.4a11 11 0 0 0-7.8 3.2L0 3.9A13.4 13.4 0 0 1 8 .8a13.4 13.4 0 0 1 8 3.1l-1.2 1.7A11 11 0 0 0 8 2.4Z"/></svg>
+          <svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x=".8" y="1.2" width="19" height="9.6" rx="2" stroke="currentColor" stroke-width="1.3" opacity=".5"/><rect x="2.8" y="3.2" width="12.5" height="5.6" rx="1" fill="currentColor"/><path d="M21.4 4v4c1-.3 1.6-1 1.6-2s-.6-1.7-1.6-2Z" fill="currentColor" opacity=".6"/></svg>
+        </span>
+      </div>
+
+      <div class="content">
+        <header class="head">
+          <div>
+            <div class="wordmark">DUALAUDIO</div>
+            <div class="sub">System audio controller</div>
+          </div>
+          <div class="icons">
+            <button class="icon-btn" id="sleepIcon" aria-label="Sleep mode" title="Sleep mode">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/></svg>
+            </button>
+            <button class="icon-btn" aria-label="Advanced">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="7" cy="16" r="2"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- status -->
+        <section class="panel status">
+          <div class="status-top">
+            <div class="state">
+              <span class="led" id="stateLed"></span>
+              <b id="stateText">READY</b>
+            </div>
+            <span class="outs">2 / 2 outputs</span>
+          </div>
+
+          <div class="meter-head">
+            <span class="micro">Output level</span>
+            <span class="meter-db mono" id="meterDb">−∞ dB</span>
+          </div>
+          <div class="meter" id="meter"></div>
+          <div class="scale"><span>−∞</span><span>−24</span><span>−12</span><span>−6</span><span>0</span></div>
+
+          <div class="session mono" id="session">SESSION 00:12:48</div>
+
+          <button class="cta" id="cta">
+            <svg viewBox="0 0 24 24" fill="currentColor" id="ctaIcon"><path d="M8 5v14l11-7z"/></svg>
+            <span id="ctaText">Start dual audio</span>
+          </button>
+
+          <div class="stats">
+            <div><span>Sync</span><b>100 ms</b></div>
+            <div><span>Rate</span><b>48 kHz</b></div>
+            <div><span>Buffer</span><b>20 ms</b></div>
+          </div>
+        </section>
+
+        <!-- outputs -->
+        <div class="sec-head">
+          <span class="t">Outputs</span>
+          <span class="ok">2 connected</span>
+        </div>
+        <section class="panel">
+          <div class="out">
+            <div class="out-top">
+              <span class="led"></span>
+              <span class="out-kind">Wired</span>
+              <span class="out-val" id="v1">100%</span>
+            </div>
+            <div class="out-name">3.5mm Headphones</div>
+            <div class="out-sub">Phone Audio · analog</div>
+            <input type="range" min="0" max="100" value="100" id="vol1" style="--fill:100%">
+          </div>
+          <div class="line"></div>
+          <div class="out">
+            <div class="out-top">
+              <span class="led"></span>
+              <span class="out-kind">Bluetooth</span>
+              <span class="out-val" id="v2">80%</span>
+            </div>
+            <div class="out-name">Wireless Headphones</div>
+            <div class="out-sub">A2DP · wireless</div>
+            <input type="range" class="cyan" min="0" max="120" value="80" id="vol2" style="--fill:66.6%">
+          </div>
+        </section>
+
+        <!-- advanced + sleep -->
+        <div class="sec-head">
+          <span class="t">Control</span>
+        </div>
+        <section class="panel">
+          <button class="row">
+            <span class="txt"><b>Advanced</b><small>Mirror mode · latency presets · telemetry</small></span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <div class="line"></div>
+          <div class="row">
+            <span class="txt"><b>Sleep mode</b><small>Dim screen while playing</small></span>
+            <span class="toggle" id="sleepToggle"></span>
+          </div>
+        </section>
+
+        <div class="foot">
+          <span class="led"></span> Background playback allowed
+          <span class="spacer"></span> v1.0
+        </div>
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screen = document.getElementById('screen');
+
+  // build the segmented level meter
+  const meter = document.getElementById('meter');
+  const BLOCKS = 32;
+  for (let i = 0; i < BLOCKS; i++) meter.appendChild(document.createElement('i'));
+  const blocks = [...meter.children];
+
+  function paintMeter(level) {
+    const lit = Math.round(level * BLOCKS);
+    blocks.forEach((b, i) => {
+      b.className = i < lit ? (i >= BLOCKS - 3 ? 'hot' : 'on') : '';
+    });
+    const db = level <= 0.02 ? '−∞ dB' : `−${Math.max(1, Math.round((1 - level) * 40))} dB`;
+    document.getElementById('meterDb').textContent = db;
+  }
+  paintMeter(0);
+
+  // idle level is flat; running level wobbles like real audio
+  setInterval(() => {
+    if (!screen.classList.contains('running')) { paintMeter(0); return; }
+    paintMeter(0.55 + Math.random() * 0.33);
+  }, 260);
+
+  const states = {
+    idle: { state: 'READY', led: '', cta: 'Start dual audio', icon: '<path d="M8 5v14l11-7z"/>' },
+    running: { state: 'LIVE', led: 'amber', cta: 'Stop', icon: '<rect x="7" y="7" width="10" height="10" rx="1"/>' }
+  };
+
+  function setState(name) {
+    const s = states[name];
+    const running = name === 'running';
+    screen.classList.toggle('running', running);
+    document.getElementById('stateText').textContent = s.state;
+    document.getElementById('stateLed').className = 'led ' + s.led;
+    document.getElementById('ctaText').textContent = s.cta;
+    document.getElementById('ctaIcon').innerHTML = s.icon;
+    document.getElementById('cta').classList.toggle('stop', running);
+    document.querySelectorAll('[data-view]').forEach(b =>
+      b.classList.toggle('active', b.dataset.view === name)
+    );
+    if (!running) paintMeter(0); else paintMeter(0.62);
+  }
+
+  document.querySelectorAll('[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => setState(btn.dataset.view));
+  });
+
+  // timer
+  let seconds = 48;
+  const sessionEl = document.getElementById('session');
+  function renderTimer() {
+    const h = String(Math.floor(seconds / 3600)).padStart(2, '0');
+    const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+    const s = String(seconds % 60).padStart(2, '0');
+    sessionEl.textContent = `SESSION ${h}:${m}:${s}`;
+  }
+  renderTimer();
+  setInterval(() => {
+    if (screen.classList.contains('running')) { seconds++; renderTimer(); }
+  }, 1000);
+
+  // theme
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    themeBtn.textContent = light ? 'Black' : 'Silver';
+  });
+
+  // sliders
+  function wireSlider(input, label, max) {
+    const update = () => {
+      const v = Number(input.value);
+      label.textContent = v + '%';
+      input.style.setProperty('--fill', (v / max * 100) + '%');
+    };
+    input.addEventListener('input', update);
+    update();
+  }
+  wireSlider(document.getElementById('vol1'), document.getElementById('v1'), 100);
+  wireSlider(document.getElementById('vol2'), document.getElementById('v2'), 120);
+
+  // sleep toggle
+  const sleepToggle = document.getElementById('sleepToggle');
+  sleepToggle.addEventListener('click', () => sleepToggle.classList.toggle('on'));
+  document.getElementById('sleepIcon').addEventListener('click', function () {
+    this.classList.toggle('on');
+    sleepToggle.classList.toggle('on');
+  });
+
+  // deep-link for screenshots
+  const params = new URLSearchParams(location.search);
+  const hash = location.hash.replace('#', '');
+  if ((params.get('state') || hash).includes('running')) setState('running');
+  if (params.get('theme') === 'light' || hash.includes('light')) {
+    document.documentElement.dataset.theme = 'light';
+    themeBtn.textContent = 'Black';
+  }
+  if (hash.includes('shot')) document.body.classList.add('shot');
+</script>
+</body>
+</html>

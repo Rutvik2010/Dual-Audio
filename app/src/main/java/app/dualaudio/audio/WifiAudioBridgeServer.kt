@@ -1,0 +1,493 @@
+package app.dualaudio.audio
+
+import android.util.Log
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Lightweight local HTTP + RFC 6455 WebSocket server that streams 48 kHz 16-bit stereo PCM audio
+ * to any browser on the same Wi-Fi network or mobile hotspot.
+ *
+ * This lets a second phone play the stream to a second Bluetooth headset simultaneously, working
+ * around Android's single-A2DP hardware limit without requiring root or extra dongles.
+ */
+class WifiAudioBridgeServer(
+    private val preferredPort: Int = DEFAULT_PORT,
+    private val onClientCountChanged: (Int) -> Unit = {}
+) {
+    @Volatile
+    private var isRunning = false
+
+    private var serverSocket: ServerSocket? = null
+    private var acceptThread: Thread? = null
+    private var discoverySocket: DatagramSocket? = null
+    private var discoveryThread: Thread? = null
+    private val clients = CopyOnWriteArrayList<BridgeClient>()
+
+    @Volatile
+    var boundPort: Int = 0
+        private set
+
+    fun start(): String? {
+        if (isRunning) return currentUrl()
+
+        val socket = try {
+            ServerSocket(preferredPort)
+        } catch (_: IOException) {
+            try {
+                ServerSocket(0)
+            } catch (e: IOException) {
+                Log.e("DualAudio", "Could not start Wi-Fi audio bridge server", e)
+                return null
+            }
+        }
+
+        serverSocket = socket
+        boundPort = socket.localPort
+        isRunning = true
+
+        acceptThread = Thread({ acceptLoop(socket) }, "WifiBridgeAccept").apply {
+            isDaemon = true
+            start()
+        }
+        startDiscoveryResponder()
+        val url = currentUrl()
+        Log.i("DualAudio", "WifiAudioBridgeServer listening at $url (port=$boundPort)")
+        return url
+    }
+
+    fun stop() {
+        isRunning = false
+        try {
+            discoverySocket?.close()
+        } catch (_: Exception) {
+        }
+        discoverySocket = null
+        discoveryThread?.interrupt()
+        try {
+            discoveryThread?.join(300)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        discoveryThread = null
+
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        serverSocket = null
+        boundPort = 0
+
+        try {
+            acceptThread?.join(400)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        acceptThread = null
+
+        for (client in clients) {
+            client.close()
+        }
+        clients.clear()
+        onClientCountChanged(0)
+    }
+
+    fun clientCount(): Int = clients.size
+
+    fun currentUrl(): String? {
+        if (!isRunning || boundPort <= 0) return null
+        val ip = findLocalIpv4Address() ?: return null
+        return "http://$ip:$boundPort"
+    }
+
+    /**
+     * Queues a 48 kHz 16-bit stereo PCM chunk to all connected browser listeners.
+     * Never blocks the real-time audio thread.
+     */
+    fun broadcastPcm(chunk: ByteArray) {
+        if (!isRunning || clients.isEmpty() || chunk.isEmpty()) return
+        for (client in clients) {
+            client.enqueue(chunk)
+        }
+    }
+
+    private fun startDiscoveryResponder() {
+        discoveryThread = Thread({
+            val sock = try {
+                DatagramSocket(WifiBridgeDiscovery.DISCOVERY_PORT).apply {
+                    reuseAddress = true
+                }
+            } catch (_: Exception) {
+                return@Thread
+            }
+            discoverySocket = sock
+            val buf = ByteArray(256)
+            try {
+                while (isRunning) {
+                    val packet = DatagramPacket(buf, buf.size)
+                    sock.receive(packet)
+                    val msg = String(packet.data, packet.offset, packet.length, Charsets.UTF_8).trim()
+                    if (msg == WifiBridgeDiscovery.PROBE_MSG) {
+                        val url = currentUrl() ?: continue
+                        val reply = (WifiBridgeDiscovery.BEACON_PREFIX + url).toByteArray(Charsets.UTF_8)
+                        sock.send(DatagramPacket(reply, reply.size, packet.address, packet.port))
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    sock.close()
+                } catch (_: Exception) {
+                }
+                if (discoverySocket === sock) discoverySocket = null
+            }
+        }, "WifiBridgeDiscoveryHost").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun acceptLoop(server: ServerSocket) {
+        while (isRunning) {
+            val socket = try {
+                server.accept()
+            } catch (_: SocketException) {
+                break
+            } catch (e: IOException) {
+                if (isRunning) Log.w("DualAudio", "Wi-Fi bridge accept failed", e)
+                continue
+            }
+
+            Thread({ handleConnection(socket) }, "WifiBridgeHandshake").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun handleConnection(socket: Socket) {
+        try {
+            socket.tcpNoDelay = true
+            socket.soTimeout = 4000
+            val input = BufferedInputStream(socket.getInputStream())
+            val headers = readHttpHeaders(input)
+            if (headers == null) {
+                socket.close()
+                return
+            }
+
+            val wsKey = headers["sec-websocket-key"]
+            val upgrade = headers["upgrade"]
+            if (wsKey != null && upgrade.equals("websocket", ignoreCase = true)) {
+                val acceptKey = computeWebSocketAccept(wsKey)
+                val out = socket.getOutputStream()
+                val handshake = (
+                    "HTTP/1.1 101 Switching Protocols\r\n" +
+                        "Upgrade: websocket\r\n" +
+                        "Connection: Upgrade\r\n" +
+                        "Sec-WebSocket-Accept: $acceptKey\r\n\r\n"
+                    ).toByteArray(Charsets.US_ASCII)
+                out.write(handshake)
+                out.flush()
+
+                // Connected WebSocket listeners stay open indefinitely until client/server closes.
+                socket.soTimeout = 0
+                val client = BridgeClient(socket, input, out)
+                clients.add(client)
+                onClientCountChanged(clients.size)
+                client.start()
+            } else {
+                val htmlBytes = RECEIVER_HTML.toByteArray(Charsets.UTF_8)
+                val out = socket.getOutputStream()
+                val responseHeader = (
+                    "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: text/html; charset=utf-8\r\n" +
+                        "Content-Length: ${htmlBytes.size}\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Connection: close\r\n\r\n"
+                    ).toByteArray(Charsets.US_ASCII)
+                out.write(responseHeader)
+                out.write(htmlBytes)
+                out.flush()
+                socket.close()
+            }
+        } catch (_: Exception) {
+            try {
+                socket.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun readHttpHeaders(input: BufferedInputStream): Map<String, String>? {
+        val buffer = ByteArrayOutputStream()
+        var matched = 0
+        while (buffer.size() < 8192) {
+            val b = input.read()
+            if (b == -1) return null
+            buffer.write(b)
+            matched = when {
+                (matched == 0 || matched == 2) && b == '\r'.code -> matched + 1
+                (matched == 1 || matched == 3) && b == '\n'.code -> matched + 1
+                b == '\r'.code -> 1
+                else -> 0
+            }
+            if (matched == 4) break
+        }
+        val text = buffer.toString(Charsets.US_ASCII.name())
+        val lines = text.split("\r\n")
+        if (lines.isEmpty() || !lines[0].startsWith("GET ")) return null
+
+        val map = HashMap<String, String>()
+        for (i in 1 until lines.size) {
+            val line = lines[i]
+            val idx = line.indexOf(':')
+            if (idx > 0) {
+                val key = line.substring(0, idx).trim().lowercase()
+                val value = line.substring(idx + 1).trim()
+                map[key] = value
+            }
+        }
+        return map
+    }
+
+    private fun computeWebSocketAccept(key: String): String {
+        val digest = MessageDigest.getInstance("SHA-1")
+        val hash = digest.digest((key + WS_GUID).toByteArray(Charsets.US_ASCII))
+        return Base64.getEncoder().encodeToString(hash)
+    }
+
+    private fun removeClient(client: BridgeClient) {
+        if (clients.remove(client)) {
+            onClientCountChanged(clients.size)
+        }
+    }
+
+    private inner class BridgeClient(
+        private val socket: Socket,
+        private val input: BufferedInputStream,
+        private val output: OutputStream
+    ) {
+        private val queue = ArrayBlockingQueue<ByteArray>(24)
+
+        @Volatile
+        private var active = true
+        private var writeThread: Thread? = null
+        private var readThread: Thread? = null
+
+        fun start() {
+            writeThread = Thread({ writeLoop() }, "WifiBridgeWriter").apply {
+                isDaemon = true
+                start()
+            }
+            // Drain client frames so WebSocket close/EOF removes disconnected browsers immediately.
+            readThread = Thread({ readLoop() }, "WifiBridgeReader").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
+        fun enqueue(pcm: ByteArray) {
+            if (!active) return
+            if (!queue.offer(pcm)) {
+                queue.poll()
+                queue.offer(pcm)
+            }
+        }
+
+        private fun writeLoop() {
+            try {
+                while (active && isRunning) {
+                    val pcm = queue.take()
+                    writeBinaryFrame(output, pcm)
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: IOException) {
+            } finally {
+                close()
+            }
+        }
+
+        private fun readLoop() {
+            try {
+                val buf = ByteArray(256)
+                while (active && isRunning) {
+                    val read = input.read(buf)
+                    if (read == -1) break
+                    // Opcode 0x8 in the first byte indicates a WebSocket Close frame.
+                    if (read > 0 && (buf[0].toInt() and 0x0F) == 0x08) break
+                }
+            } catch (_: IOException) {
+            } finally {
+                close()
+            }
+        }
+
+        fun close() {
+            if (!active) return
+            active = false
+            writeThread?.interrupt()
+            readThread?.interrupt()
+            try {
+                socket.close()
+            } catch (_: Exception) {
+            }
+            removeClient(this)
+        }
+    }
+
+    private fun writeBinaryFrame(out: OutputStream, payload: ByteArray) {
+        val len = payload.size
+        val header = when {
+            len <= 125 -> byteArrayOf(0x82.toByte(), len.toByte())
+            len <= 65535 -> byteArrayOf(
+                0x82.toByte(),
+                126.toByte(),
+                ((len shr 8) and 0xFF).toByte(),
+                (len and 0xFF).toByte()
+            )
+            else -> throw IOException("Frame too large: $len")
+        }
+        out.write(header)
+        out.write(payload)
+        out.flush()
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 8765
+        private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+        /**
+         * Returns the best local IPv4 address for Wi-Fi or mobile hotspot clients to reach this phone.
+         */
+        fun findLocalIpv4Address(): String? {
+            var fallback: String? = null
+            try {
+                val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+                for (iface in interfaces) {
+                    if (!iface.isUp || iface.isLoopback) continue
+                    val name = iface.name.lowercase()
+                    val preferred = name.startsWith("wlan") ||
+                        name.startsWith("ap") ||
+                        name.startsWith("swlan") ||
+                        name.startsWith("softap")
+                    val addrs = iface.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                            val host = addr.hostAddress ?: continue
+                            if (preferred) return host
+                            if (fallback == null) fallback = host
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return fallback
+        }
+
+        private const val RECEIVER_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Dual Audio Receiver</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#ECE9E1;color:#181715;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .card{width:min(90vw,360px);background:#F4F2EC;border:1px solid #CCC7BB;border-radius:18px;padding:24px;box-sizing:border-box;text-align:center}
+  .badge{display:inline-block;padding:4px 10px;border-radius:6px;background:#DFDCD2;color:#6E6A61;font-size:11px;font-weight:700;letter-spacing:.08em}
+  .badge.live{background:#D7E8DC;color:#1D5E36}
+  h1{margin:12px 0 6px;font-size:21px;font-weight:700}
+  p{margin:0 0 20px;color:#6E6A61;font-size:13px;line-height:1.45}
+  button{width:100%;padding:14px 16px;border:0;border-radius:12px;background:#D94E1F;color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+  button.stop{background:#181715}
+  .hint{margin-top:14px;font-size:12px;color:#8A857B}
+</style>
+</head>
+<body>
+<div class="card">
+  <span id="badge" class="badge">READY</span>
+  <h1>Dual Audio Bridge</h1>
+  <p id="status">Connect your Bluetooth headset to this phone, then tap below to listen live.</p>
+  <button id="btn">Start Listening</button>
+  <div class="hint">48 kHz Stereo · Local Wi-Fi / Hotspot</div>
+</div>
+<script>
+let ctx = null, ws = null, nextTime = 0, running = false;
+const btn = document.getElementById("btn");
+const badge = document.getElementById("badge");
+const statusEl = document.getElementById("status");
+
+function setUi(live, msg) {
+  badge.textContent = live ? "LIVE" : "READY";
+  badge.className = live ? "badge live" : "badge";
+  btn.textContent = live ? "Stop Listening" : "Start Listening";
+  btn.className = live ? "stop" : "";
+  statusEl.textContent = msg;
+}
+
+function stopStream() {
+  running = false;
+  if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+  if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
+  nextTime = 0;
+  setUi(false, "Disconnected. Tap Start Listening to reconnect.");
+}
+
+btn.onclick = async () => {
+  if (running) { stopStream(); return; }
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  ctx = new AudioCtx({ sampleRate: 48000 });
+  if (ctx.state === "suspended") await ctx.resume();
+  nextTime = 0;
+  running = true;
+  setUi(true, "Connecting to host phone...");
+
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  ws = new WebSocket(proto + location.host + "/ws");
+  ws.binaryType = "arraybuffer";
+
+  ws.onopen = () => setUi(true, "Streaming live audio to this phone.");
+  ws.onclose = () => { if (running) stopStream(); };
+  ws.onerror = () => { if (running) stopStream(); };
+  ws.onmessage = (ev) => {
+    if (!ctx || !running) return;
+    const pcm = new Int16Array(ev.data);
+    const frames = pcm.length >> 1;
+    if (frames <= 0) return;
+    const buf = ctx.createBuffer(2, frames, 48000);
+    const L = buf.getChannelData(0);
+    const R = buf.getChannelData(1);
+    for (let i = 0; i < frames; i++) {
+      L[i] = pcm[i * 2] / 32768.0;
+      R[i] = pcm[i * 2 + 1] / 32768.0;
+    }
+    const now = ctx.currentTime;
+    if (nextTime < now + 0.015 || nextTime > now + 0.28) {
+      nextTime = now + 0.06;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(nextTime);
+    nextTime += frames / 48000.0;
+  };
+};
+</script>
+</body>
+</html>"""
+    }
+}

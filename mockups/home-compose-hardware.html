@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualAudio — Compose Hardware UI</title>
+<style>
+  :root{
+    --bg:#0B0B0C;
+    --panel:#111112;
+    --panel-elev:#18181A;
+    --hair:#2A2A2C;
+    --hair-half:#2A2A2C99;
+    --ink:#F2EFE9;
+    --muted:#8E8B86;
+    --dim:#5C5A57;
+    --amber:#E7B54A;
+    --amber-dim:#E7B54A1F;
+    --amber-hot:#F0C76A;
+    --green:#8FE0A2;
+    --green-dim:#8FE0A21F;
+    --blue:#7FC0E8;
+    --blue-dim:#7FC0E81F;
+    --red:#E4574B;
+    --red-dim:#E4574B1F;
+    --on-amber:#0A0A0A;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg);min-height:100vh;display:flex;justify-content:center;align-items:flex-start;
+    padding:40px 24px 90px;color:var(--ink);-webkit-font-smoothing:antialiased;
+  }
+  .mono{font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .stage{width:400px;max-width:100%}
+  .toolbar{display:flex;align-items:center;gap:6px;margin:0 2px 16px;font-size:12px;color:var(--muted)}
+  .toolbar .label{font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-right:4px}
+  .seg{font:inherit;font-size:12px;font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:0;padding:6px 11px;cursor:pointer}
+  .seg:hover{color:var(--ink)}
+  .seg.active{color:var(--bg);background:var(--ink);border-color:var(--ink)}
+  .phone{background:#000;border:1px solid #1A1A1A;border-radius:34px;padding:9px;box-shadow:0 30px 70px -30px rgba(0,0,0,.9)}
+  .screen{position:relative;background:var(--bg);border-radius:26px;overflow:hidden}
+  .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:88px;height:20px;border-radius:0 0 12px 12px;background:#000;z-index:30}
+  .statusbar{display:flex;align-items:center;justify-content:space-between;padding:13px 22px 2px;font-size:11.5px;font-weight:600;color:var(--ink)}
+  .sb-right{display:flex;align-items:center;gap:6px;opacity:.75}
+  .sb-right svg{display:block}
+  .content{padding:16px}
+
+  /* Panels */
+  .panel{background:var(--panel);border:1px solid var(--hair);border-radius:0;margin-bottom:14px}
+  .panel:last-of-type{margin-bottom:0}
+
+  /* Masthead */
+  .mast{display:flex;align-items:baseline;justify-content:space-between;padding:18px 16px 10px}
+  .brand{font-size:24px;letter-spacing:-.02em;line-height:1}
+  .ver{font-size:8px;font-weight:700;letter-spacing:.18em;color:var(--muted)}
+  .rule{height:1px;background:var(--hair);margin:0 16px}
+
+  /* Status */
+  .status{padding:0 16px 4px}
+  .overline{font-size:8px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--amber);font-family:monospace}
+  h1{font-size:32px;line-height:1;letter-spacing:-.03em;margin:10px 0 6px;font-weight:400}
+  .sub{font-size:12px;color:var(--muted)}
+
+  /* VU meter */
+  .meter-wrap{padding:0 16px;margin-top:10px}
+  .meter-top{display:flex;align-items:baseline;justify-content:space-between;font-size:7px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-family:monospace}
+  .meter-segs{display:flex;gap:2px;height:8px;margin-top:6px}
+  .meter-segs i{flex:1;background:var(--hair)}
+  .meter-segs i.low{background:var(--green)}
+  .meter-segs i.mid{background:var(--amber-hot)}
+  .meter-segs i.high{background:var(--red)}
+
+  /* CTA */
+  .cta{width:100%;height:48px;margin:16px 0 0;background:var(--amber);color:var(--on-amber);border:0;border-radius:0;font:inherit;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;font-family:monospace}
+  .cta.stop{background:var(--red);color:#fff}
+  .cta:hover{filter:brightness(1.05)}
+  .link{display:block;width:100%;text-align:center;background:none;border:0;margin-top:10px;font:inherit;font-size:11px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .tech{margin-top:14px;font-size:8px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;font-family:monospace;font-weight:700}
+
+  /* Battery banner */
+  .batt{margin-top:10px;padding:10px;background:var(--red-dim);border:1px solid var(--red)}
+  .batt-row{display:flex;align-items:center;justify-content:space-between}
+  .batt-txt{font-size:10px;color:var(--red)}
+  .batt-btn{background:var(--red);color:#fff;border:0;border-radius:0;padding:6px 12px;font:inherit;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-family:monospace;cursor:pointer}
+
+  /* Section label */
+  .sec-label{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--hair)}
+  .sec-label .t{font-size:7px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-family:monospace}
+  .sec-label .v{font-size:7px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--amber);font-family:monospace}
+
+  /* Channel strip */
+  .ch{padding:10px 16px;border-bottom:1px solid var(--hair-half)}
+  .ch:last-child{border-bottom:none}
+  .ch-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .ch-left{display:flex;align-items:center;gap:6px}
+  .ch-num{font-size:9px;font-weight:700;font-family:monospace}
+  .ch-num.ch1{color:var(--green)}
+  .ch-num.ch2{color:var(--blue)}
+  .ch-led{width:6px;height:6px;border-radius:50%}
+  .ch-led.ch1{background:var(--green)}
+  .ch-led.ch2{background:var(--blue)}
+  .ch-led.off{background:var(--red);opacity:.6}
+  .ch-name{font-size:15px;letter-spacing:-.01em}
+  .ch-vol{font-size:11px;font-weight:700;font-family:monospace}
+  .ch-sub{font-size:9px;color:var(--muted);letter-spacing:.02em;margin-top:2px}
+
+  /* Slider track */
+  .slider-wrap{position:relative;height:24px}
+  .slider-track{width:100%;height:2px;background:var(--hair-half);position:absolute;top:50%;transform:translateY(-50%)}
+  .slider-fill{height:100%;background:var(--ch-color);position:absolute;top:0;left:0}
+  .slider-input{-webkit-appearance:none;appearance:none;width:100%;height:24px;background:transparent;position:absolute;top:0;left:0;pointer-events:none}
+  .slider-input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:0;height:0;background:transparent}
+
+  /* Mirror mode */
+  .mm-opt{padding:10px 16px;border-bottom:1px solid var(--hair-half);display:flex;align-items:center;justify-content:space-between;background:transparent;cursor:pointer}
+  .mm-opt.sel{background:var(--amber-dim)}
+  .mm-opt:last-child{border-bottom:none}
+  .mm-left{display:flex;flex-direction:column;gap:2px;flex:1}
+  .mm-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+  .mm-title.sel{color:var(--amber)}
+  .mm-badge{font-size:8px;font-weight:700;letter-spacing:.1em;padding:2px 6px;border-radius:4px}
+  .mm-badge.verified{background:var(--green-dim);color:var(--green);border:1px solid var(--green)}
+  .mm-badge.dual{background:var(--blue-dim);color:var(--blue);border:1px solid var(--blue)}
+  .mm-desc{font-size:10px;color:var(--muted)}
+  .mm-radio{width:18px;height:18px;display:flex;align-items:center;justify-content:center}
+  .mm-radio-ring{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--hair);background:transparent}
+  .mm-radio.sel .mm-radio-ring{border-color:var(--amber);background:var(--amber)}
+  .mm-radio.sel .mm-radio-ring::after{content:"";display:block;width:6px;height:6px;border-radius:50%;background:#fff;margin:auto}
+
+  /* Latency */
+  .lat-head{display:flex;align-items:baseline;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--hair)}
+  .lat-label{font-size:7px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-family:monospace}
+  .lat-val{font-size:18px;font-weight:700;font-family:monospace}
+  .lat-val.good{color:var(--green)}
+  .lat-val.warn{color:var(--amber)}
+  .lat-hint{padding:8px 16px 4px;font-size:10px}
+  .lat-hint.good{color:var(--green);font-weight:700}
+  .lat-hint.warn{color:var(--amber);font-weight:700}
+  .lat-hint{color:var(--muted)}
+  .lat-slider-wrap{padding:0 16px 8px}
+  .lat-slider{-webkit-appearance:none;appearance:none;width:100%;height:4px;background:var(--hair-half);outline:none;border-radius:0}
+  .lat-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:var(--amber);cursor:pointer;border:0}
+  .lat-presets{padding:8px 16px 4px;display:flex;gap:8px;overflow-x:auto}
+  .lat-preset{font-size:11px;font-weight:500;font-family:monospace;padding:6px 12px;border-radius:16px;border:1px solid var(--hair);background:var(--panel);color:var(--ink);cursor:pointer;white-space:nowrap}
+  .lat-preset.sel{background:var(--amber);color:var(--on-amber);border-color:var(--amber)}
+  .lat-steps{display:flex;gap:8px;padding:6px 16px 12px}
+  .lat-step{flex:1;padding:8px 0;border:1px solid var(--hair);background:transparent;color:var(--ink);font:inherit;font-size:10px;font-weight:700;font-family:monospace;border-radius:4px;cursor:pointer}
+
+  /* Telemetry */
+  .tel-ch{padding:10px;background:var(--panel-elev);border:1px solid var(--hair);border-radius:8px;margin-bottom:8px}
+  .tel-ch:last-child{margin-bottom:0}
+  .tel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .tel-label{font-size:12px;font-weight:700}
+  .tel-label.ch1{color:var(--green)}
+  .tel-label.ch2{color:var(--blue)}
+  .tel-dot{width:8px;height:8px;border-radius:50%}
+  .tel-dot.on{background:var(--green)}
+  .tel-dot.off{background:var(--red)}
+  .tel-routed{font-size:11px;margin-bottom:2px}
+  .tel-routed.ok{color:var(--green)}
+  .tel-data{font-size:10px;font-family:monospace;color:var(--muted)}
+
+  /* Golden rule */
+  .gr{padding:12px 16px;background:var(--amber-dim);border:1px solid var(--amber);border-radius:8px}
+  .gr-label{font-size:7px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--amber);font-family:monospace;margin-bottom:4px}
+  .gr-txt{font-size:10px;color:var(--muted);line-height:1.6}
+
+  /* Footer */
+  .foot{display:flex;justify-content:space-between;margin-top:18px;font-size:8px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-family:monospace}
+  .home-ind{width:110px;height:4px;border-radius:99px;background:var(--ink);opacity:.16;margin:12px auto 4px}
+
+  /* State classes */
+  .screen.running .cta:not(.stop){display:none}
+  .screen.running .cta.stop{display:block}
+  .screen:not(.running) .cta.stop{display:none}
+  .screen:not(.running) .cta:not(.stop){display:block}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="toolbar">
+    <span class="label">State</span>
+    <button class="seg active" data-view="idle">Idle</button>
+    <button class="seg" data-view="running">Playing</button>
+  </div>
+
+  <div class="phone">
+    <div class="notch"></div>
+    <div class="screen" id="screen">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="sb-right">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 11.2 5.4 8.4a3.7 3.7 0 0 1 5.2 0L8 11.2Zm0-4.4a6.6 6.6 0 0 0-4.7 1.9L1.7 7A9 9 0 0 1 8 4.4 9 9 0 0 1 14.3 7l-1.6 1.7A6.6 6.6 0 0 0 8 6.8Zm0-4.4a11 11 0 0 0-7.8 3.2L0 3.9A13.4 13.4 0 0 1 8 .8a13.4 13.4 0 0 1 8 3.1l-1.2 1.7A11 11 0 0 0 8 2.4Z"/></svg>
+          <svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x=".8" y="1.2" width="19" height="9.6" rx="2" stroke="currentColor" stroke-width="1.3" opacity=".5"/><rect x="2.8" y="3.2" width="12.5" height="5.6" rx="1" fill="currentColor"/><path d="M21.4 4v4c1-.3 1.6-1 1.6-2s-.6-1.7-1.6-2Z" fill="currentColor" opacity=".6"/></svg>
+        </span>
+      </div>
+
+      <div class="content">
+
+        <!-- 1. STATUS PANEL -->
+        <div class="panel">
+          <div class="mast">
+            <div class="brand">Dual Audio</div>
+            <div class="ver mono">V1.0</div>
+          </div>
+          <div class="rule"></div>
+          <div class="status">
+            <div class="overline mono" id="overline">System audio · Ready</div>
+            <h1 id="title">Ready to play.</h1>
+            <div class="sub" id="sub">Any app. Both outputs. In sync.</div>
+          </div>
+          <div class="meter-wrap">
+            <div class="meter-top"><span>Output level</span><span class="mono" id="db">−∞ dB</span></div>
+            <div class="meter-segs" id="meter"></div>
+          </div>
+          <button class="cta" id="cta">START DUAL AUDIO</button>
+          <button class="cta stop" id="ctaStop">STOP</button>
+          <button class="link" id="link">Play a local file</button>
+          <div class="tech mono" id="tech">Sync 100ms  |  Rate 48kHz  |  Buffer 20ms</div>
+          <div class="batt" id="batt" style="display:none">
+            <div class="batt-row">
+              <span class="batt-txt">⚠ Background playback may be killed — allow exemption</span>
+              <button class="batt-btn">ALLOW</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. OUTPUT PANEL -->
+        <div class="panel">
+          <div class="sec-label"><span class="t">OUTPUTS</span><span class="v">2 connected</span></div>
+          <div class="ch">
+            <div class="ch-head">
+              <div class="ch-left">
+                <span class="ch-num ch1 mono">01</span>
+                <span class="ch-led ch1"></span>
+                <span class="ch-name">Wired headphones</span>
+              </div>
+              <span class="ch-vol mono" id="v1">100%</span>
+            </div>
+            <div class="ch-sub">3.5 mm  ·  Phone Audio</div>
+            <div class="slider-wrap">
+              <div class="slider-track"></div>
+              <div class="slider-fill" id="fill1" style="--ch-color:#8FE0A2; width:100%"></div>
+              <input type="range" class="slider-input" min="0" max="100" value="100" id="vol1" oninput="updateVol(1, this.value)">
+            </div>
+          </div>
+          <div class="ch">
+            <div class="ch-head">
+              <div class="ch-left">
+                <span class="ch-num ch2 mono">02</span>
+                <span class="ch-led ch2"></span>
+                <span class="ch-name">Wireless Headphones</span>
+              </div>
+              <span class="ch-vol mono" id="v2">80%</span>
+            </div>
+            <div class="ch-sub">Bluetooth A2DP  ·  wireless</div>
+            <div class="slider-wrap">
+              <div class="slider-track"></div>
+              <div class="slider-fill" id="fill2" style="--ch-color:#7FC0E8; width:66.6%"></div>
+              <input type="range" class="slider-input" min="0" max="120" value="80" id="vol2" oninput="updateVol(2, this.value)">
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. MIRROR MODE -->
+        <div class="panel">
+          <div class="sec-label"><span class="t">MIRROR MODE</span><span class="v mono" id="mmCur">BLUETOOTH_ONLY</span></div>
+          <div class="mm-opt sel" data-route="BLUETOOTH_ONLY">
+            <div class="mm-left">
+              <div class="mm-title"><span>Smart Mirror (Primary ★)</span><span class="mm-badge verified">VERIFIED</span></div>
+              <div class="mm-desc">Primary music app plays directly to your main output. DualAudio mirrors the audio stream to your secondary output with independent volume control.</div>
+            </div>
+            <div class="mm-radio sel"><div class="mm-radio-ring"></div></div>
+          </div>
+          <div class="mm-opt" data-route="WIRED_ONLY">
+            <div class="mm-left">
+              <div class="mm-title">Alternate Mirror Mode</div>
+              <div class="mm-desc">Mirrors audio to the other output if your primary music app is playing through the other endpoint.</div>
+            </div>
+            <div class="mm-radio"><div class="mm-radio-ring"></div></div>
+          </div>
+          <div class="mm-opt" data-route="BOTH_OUTPUTS">
+            <div class="mm-left">
+              <div class="mm-title">Both Outputs Simultaneously</div>
+              <div class="mm-desc">DualAudio feeds both endpoints directly (used automatically for Local Audio files).</div>
+            </div>
+            <div class="mm-radio"><div class="mm-radio-ring"></div></div>
+          </div>
+          <div class="mm-opt" data-route="DUAL_BLUETOOTH">
+            <div class="mm-left">
+              <div class="mm-title"><span>Dual Bluetooth (BT 1 + BT 2)</span><span class="mm-badge dual">DUAL WIRELESS</span></div>
+              <div class="mm-desc">Streams simultaneously to two connected Bluetooth devices with bidirectional latency sync.</div>
+            </div>
+            <div class="mm-radio"><div class="mm-radio-ring"></div></div>
+          </div>
+        </div>
+
+        <!-- 4. LATENCY SYNC -->
+        <div class="panel">
+          <div class="lat-head">
+            <span class="lat-label">LATENCY SYNC</span>
+            <span class="lat-val good mono" id="latVal">100 ms</span>
+          </div>
+          <div class="lat-hint good" id="latHint">🎯 Sync aligned (100ms)</div>
+          <div class="lat-slider-wrap">
+            <input type="range" class="lat-slider" min="0" max="500" value="100" id="latSlider" oninput="updateLat(this.value)">
+          </div>
+          <div class="lat-presets" id="latPresets"></div>
+          <div class="lat-steps">
+            <button class="lat-step" onclick="stepLat(-10)">-10ms</button>
+            <button class="lat-step" onclick="stepLat(-1)">-1ms</button>
+            <button class="lat-step" onclick="stepLat(1)">+1ms</button>
+            <button class="lat-step" onclick="stepLat(10)">+10ms</button>
+          </div>
+        </div>
+
+        <!-- 5. TELEMETRY (hidden when idle) -->
+        <div class="panel" id="telemetry" style="display:none">
+          <div class="sec-label"><span class="t">DISPATCHER</span><span class="v mono" style="color:var(--green)">ACTIVE</span></div>
+          <div class="tel-ch">
+            <div class="tel-head">
+              <span class="tel-label ch1">CH 1  ·  Wired headphones</span>
+              <span class="tel-dot on"></span>
+            </div>
+            <div class="tel-routed ok">Routed: Phone Audio</div>
+            <div class="tel-data mono">Streamed: 1,245 KB  |  Vol: 100%  |  Delay: 100ms</div>
+          </div>
+          <div class="tel-ch">
+            <div class="tel-head">
+              <span class="tel-label ch2">CH 2  ·  Wireless Headphones</span>
+              <span class="tel-dot on"></span>
+            </div>
+            <div class="tel-routed ok">Routed: Wireless Headphones</div>
+            <div class="tel-data mono">Streamed: 1,198 KB  |  Vol: 80%  |  Delay: 100ms</div>
+          </div>
+        </div>
+
+        <!-- 6. GOLDEN RULE -->
+        <div class="panel">
+          <div class="gr">
+            <div class="gr-label">GOLDEN RULE</div>
+            <div class="gr-txt">Connect Wired headphones/DAC FIRST, then connect Bluetooth device SECOND so both outputs remain active.</div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="foot mono">
+        <span>Background playback · allowed</span>
+        <span>v1.0</span>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screen = document.getElementById('screen');
+  const meter = document.getElementById('meter');
+  const N = 46;
+  for (let i = 0; i < N; i++) meter.appendChild(document.createElement('i'));
+  const blocks = [...meter.children];
+
+  function paintMeter(level) {
+    const lit = Math.round(level * N);
+    blocks.forEach((b, i) => {
+      b.className = i < lit ? (i >= N - 3 ? 'high' : i >= 30 ? 'mid' : 'low') : '';
+    });
+    const db = level <= 0.02 ? '−∞ dB' : `−${Math.max(1, Math.round((1 - level) * 40))} dB`;
+    document.getElementById('db').textContent = db;
+  }
+  paintMeter(0);
+
+  let running = false;
+  let seconds = 48;
+  let meterInterval;
+
+  function setRunning(on) {
+    running = on;
+    screen.classList.toggle('running', on);
+    document.getElementById('overline').textContent = on ? 'System audio · Live' : 'System audio · Ready';
+    document.getElementById('title').textContent = on ? 'Playing now.' : 'Ready to play.';
+    document.getElementById('sub').textContent = on ? 'Mirrored to both outputs in real time.' : 'Any app. Both outputs. In sync.';
+    document.getElementById('link').textContent = on ? 'Sleep mode' : 'Play a local file';
+    document.getElementById('telemetry').style.display = on ? 'block' : 'none';
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === (on ? 'running' : 'idle')));
+
+    if (on) {
+      seconds = 48;
+      paintMeter(0.62);
+      meterInterval = setInterval(() => {
+        paintMeter(0.55 + Math.random() * 0.33);
+      }, 260);
+    } else {
+      clearInterval(meterInterval);
+      paintMeter(0);
+    }
+  }
+
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setRunning(b.dataset.view === 'running')));
+
+  document.getElementById('cta').addEventListener('click', () => setRunning(true));
+  document.getElementById('ctaStop').addEventListener('click', () => setRunning(false));
+
+  function updateVol(ch, val) {
+    document.getElementById('v'+ch).textContent = val + '%';
+    const max = ch === 1 ? 100 : 120;
+    document.getElementById('fill'+ch).style.width = (val / max * 100) + '%';
+  }
+
+  // Mirror mode
+  document.querySelectorAll('.mm-opt').forEach(opt => {
+    opt.addEventListener('click', () => {
+      document.querySelectorAll('.mm-opt').forEach(o => o.classList.remove('sel'));
+      document.querySelectorAll('.mm-radio').forEach(r => r.classList.remove('sel'));
+      opt.classList.add('sel');
+      opt.querySelector('.mm-radio').classList.add('sel');
+      document.getElementById('mmCur').textContent = opt.dataset.route;
+    });
+  });
+
+  // Latency
+  const presets = [0, 50, 100, 150, 200, 250];
+  const presetWrap = document.getElementById('latPresets');
+  presets.forEach(p => {
+    const b = document.createElement('button');
+    b.className = 'lat-preset' + (p === 100 ? ' sel' : '');
+    b.textContent = p === 100 ? '100 ms ★' : p + ' ms';
+    b.onclick = () => setLat(p);
+    presetWrap.appendChild(b);
+  });
+  function setLat(v) {
+    document.getElementById('latSlider').value = v;
+    document.getElementById('latVal').textContent = v + ' ms';
+    document.querySelectorAll('.lat-preset').forEach(b => b.classList.toggle('sel', b.textContent.startsWith(v + ' ')));
+    updateLatHint(v);
+  }
+  function stepLat(d) {
+    const cur = parseInt(document.getElementById('latSlider').value);
+    setLat(Math.max(0, Math.min(500, cur + d)));
+  }
+  function updateLatHint(v) {
+    const hint = document.getElementById('latHint');
+    hint.className = 'lat-hint';
+    if (v === 0) { hint.textContent = '⚡ Direct Output (0ms delay)'; }
+    else if (v >= 90 && v <= 115) { hint.textContent = '🎯 Sync aligned (100ms)'; hint.classList.add('good'); }
+    else if (v < 90) { hint.textContent = 'Short delay (for ultra-low latency setups)'; }
+    else { hint.textContent = 'Higher delay (for buffering devices)'; }
+  }
+  document.getElementById('latSlider').addEventListener('input', e => setLat(parseInt(e.target.value)));
+
+  // Hash deep link
+  const hash = location.hash.replace('#', '');
+  if (hash.includes('running')) setRunning(true);
+</script>
+</body>
+</html>

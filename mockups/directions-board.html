@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DualAudio — Interface directions</title>
+<style>
+  :root{
+    --bg:#0A0A0B;
+    --ink:#F2EFE9;
+    --muted:#807B73;
+    --line:#22221F;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg);color:var(--ink);
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:44px 54px 40px;
+  }
+  .mono{font-family:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;
+         border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:34px}
+  .kicker{font-size:9px;font-weight:700;letter-spacing:.24em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+  h1{font-size:30px;line-height:1;letter-spacing:-.02em;margin:0;font-weight:500}
+  header .intro{margin:0;font-size:12px;color:var(--muted);line-height:1.5;max-width:380px;text-align:right}
+
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+  figure{margin:0;display:flex;flex-direction:column}
+  figcaption{display:flex;align-items:baseline;gap:9px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+  .idx{font-size:9px;font-weight:700;letter-spacing:.14em;color:var(--muted)}
+  .name{font-size:15px;font-weight:600;letter-spacing:-.01em}
+  .tag{margin-left:auto;font-size:8px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);padding:3px 6px}
+  .tag.on{color:#0A0A0B;background:#E7B54A;border-color:#E7B54A}
+
+  .shot{overflow:hidden;border:1px solid var(--line);height:820px;display:flex;align-items:flex-start;justify-content:center}
+  .shot img{display:block;width:100%;height:820px;object-fit:contain;object-position:top}
+  .a .shot{background:#030303}
+  .b .shot{background:#E7E1D6}
+  .c .shot{background:#0C0A09}
+
+  .note{margin:14px 0 0;font-size:11.5px;line-height:1.55;color:var(--muted)}
+  .note b{color:var(--ink);font-weight:600}
+  .swatches{display:flex;gap:4px;margin-top:12px}
+  .swatches i{width:18px;height:4px;display:block}
+
+  footer{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:34px;padding-top:14px;
+         font-size:8.5px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="kicker">DualAudio / interface directions</p>
+      <h1>Three ways to dress the same screen.</h1>
+    </div>
+    <p class="intro">Identical information and controls in each. Only the visual language changes — typography, colour, density, and how much it feels like an app versus a device.</p>
+  </header>
+
+  <div class="grid">
+    <figure class="a">
+      <figcaption><span class="idx">01</span><span class="name">Hardware</span><span class="tag on">picked</span></figcaption>
+      <div class="shot"><img src="ui-a-hardware.png" alt="Hardware direction"></div>
+      <p class="note"><b>Matte black panels, hairline rules, amber.</b> Segmented level meter, channel-specific colours, mono numerals. Most “piece of gear”, least “app”.</p>
+      <div class="swatches"><i style="background:#0B0B0C"></i><i style="background:#E7B54A"></i><i style="background:#8FE0A2"></i><i style="background:#7FC0E8"></i><i style="background:#E4574B"></i></div>
+    </figure>
+
+    <figure class="b">
+      <figcaption><span class="idx">02</span><span class="name">Paper</span><span class="tag">alt</span></figcaption>
+      <div class="shot"><img src="ui-b-paper.png" alt="Paper direction"></div>
+      <p class="note"><b>Warm paper, serif headings, letterpress red.</b> Black keys, ruled dividers, everything on a strict grid. Calm and editorial — closest to a printed manual.</p>
+      <div class="swatches"><i style="background:#FAF8F2"></i><i style="background:#141210"></i><i style="background:#C8402E"></i><i style="background:#6E6A63"></i></div>
+    </figure>
+
+    <figure class="c">
+      <figcaption><span class="idx">03</span><span class="name">Studio</span><span class="tag">alt</span></figcaption>
+      <div class="shot"><img src="ui-c-studio.png" alt="Studio direction"></div>
+      <p class="note"><b>Warm charcoal, serif display, terracotta.</b> Session timer up front, cream transport key, data in a three-column strip. Reads like a console, not a settings screen.</p>
+      <div class="swatches"><i style="background:#15120F"></i><i style="background:#EFE7D9"></i><i style="background:#C0633E"></i><i style="background:#7FA36A"></i></div>
+    </figure>
+  </div>
+
+  <footer>
+    <span>All three: idle + playing states</span>
+    <span class="mono">DualAudio v1.0</span>
+  </footer>
+</body>
+</html>
