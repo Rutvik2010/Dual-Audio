@@ -21,3 +21,5 @@
 /screen_ui*.png
 *.apk
 !DualAudio-v1.0.0.apk
+# Password for the release signing key.
+keystore.properties

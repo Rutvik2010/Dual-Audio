@@ -46,10 +46,21 @@ Install the debug APK to a connected device via ADB:
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
+## Releasing an Update
+
+On open, the app checks this repository's latest GitHub release and offers it when its version is higher.
+
+Once only: run `tools\create-signing-key.ps1` to create the signing key, and back up the `DualAudio-signing` folder it makes in your user folder. Android refuses updates signed with any other key.
+
+1. Raise both `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Run `.\gradlew.bat assembleRelease`. The signed file is `app\build\outputs\apk\release\app-release.apk` (`app-release-unsigned.apk` means the key was not found).
+3. Publish a GitHub release (not a draft or pre-release) tagged with the same version, e.g. `v1.2.0`, and attach that `.apk`.
+
 ## Permissions Used
 
 - `RECORD_AUDIO` & foreground `mediaProjection`: Required by Android's `AudioPlaybackCapture` API to mirror other apps' audio.
 - `BLUETOOTH_CONNECT` (Android 12+): Detects connected Bluetooth headsets and applies per-device sync profiles.
 - `POST_NOTIFICATIONS` (Android 13+): Displays the persistent media playback notification.
-- `INTERNET`: Streams audio and runs local UDP discovery for Wi-Fi Bridge mode (local network/hotspot only).
+- `INTERNET`: Streams audio and runs local UDP discovery for Wi-Fi Bridge mode (local network/hotspot only), and checks GitHub for app updates.
+- `REQUEST_INSTALL_PACKAGES`: Opens Android's install screen for an update the user chose to download.
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` & `WAKE_LOCK`: Prevents OEM battery savers from pausing background audio when the screen turns off.

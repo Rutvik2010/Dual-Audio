@@ -46,10 +46,14 @@ import app.dualaudio.audio.DeviceCapabilityScanner
 import app.dualaudio.audio.DualBtSupportStatus
 import app.dualaudio.audio.OutputDevices
 import app.dualaudio.audio.WifiBridgeDiscovery
+import app.dualaudio.data.AppUpdate
+import app.dualaudio.data.AppUpdater
 import app.dualaudio.data.MirrorRoute
 import app.dualaudio.data.SettingsPreferences
+import app.dualaudio.data.UpdateState
 import app.dualaudio.service.DualAudioService
 import app.dualaudio.ui.DualAudioScreen
+import app.dualaudio.ui.UpdateDialog
 import app.dualaudio.ui.theme.DualAudioTheme
 
 class MainActivity : ComponentActivity() {
@@ -93,6 +97,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         DualAudioService.bindClient(this)
+        AppUpdater.check(this)
     }
 
     override fun onResume() {
@@ -434,6 +439,44 @@ class MainActivity : ComponentActivity() {
             } else {
                 requestMissingPermissions(startCaptureAfterGrant = true)
             }
+        }
+
+        // Effects only run while the app is on screen, so a download that finishes in the background
+        // opens Android's install screen when the user comes back.
+        val updateState = AppUpdater.state
+        androidx.compose.runtime.LaunchedEffect(updateState) {
+            if (updateState is UpdateState.ReadyToInstall) startActivity(updateState.confirm)
+        }
+        // Asked before the download: if Android's installer has to ask instead, it cancels the install.
+        var updateAwaitingPermission by remember { mutableStateOf<AppUpdate?>(null) }
+        val installPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) {
+            val update = updateAwaitingPermission
+            updateAwaitingPermission = null
+            if (update != null && packageManager.canRequestPackageInstalls()) AppUpdater.download(this, update)
+        }
+        // Installing restarts the app, so never interrupt playback with the offer.
+        if (!showOnboardingGuide && !captureState.isRunning) {
+            UpdateDialog(
+                state = updateState,
+                onUpdate = { update ->
+                    if (packageManager.canRequestPackageInstalls()) {
+                        AppUpdater.download(this, update)
+                    } else {
+                        updateAwaitingPermission = update
+                        Toast.makeText(
+                            this,
+                            "Turn on \"Allow from this source\", then go back to start the update",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        installPermissionLauncher.launch(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        )
+                    }
+                },
+                onLater = { AppUpdater.state = UpdateState.None }
+            )
         }
 
         Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->

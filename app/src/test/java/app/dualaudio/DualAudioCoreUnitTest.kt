@@ -7,10 +7,12 @@ import app.dualaudio.audio.splitSignedDelay
 import app.dualaudio.data.AudioCaptureState
 import app.dualaudio.data.CaptureMode
 import app.dualaudio.data.MirrorRoute
+import app.dualaudio.data.isNewerVersion
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DualAudioCoreUnitTest {
@@ -100,6 +102,17 @@ class DualAudioCoreUnitTest {
         assertEquals(0 to 120, splitSignedDelay(120))
         assertEquals(80 to 0, splitSignedDelay(-80))
         assertEquals(0 to 0, splitSignedDelay(0))
+    }
+
+    @Test
+    fun onlyHigherVersionsCountAsUpdates() {
+        assertTrue(isNewerVersion("v1.1.0", "1.0.0"))
+        assertTrue(isNewerVersion("v1.10.0", "1.9.3"))
+        assertTrue(isNewerVersion("1.1.1", "1.1"))
+        assertFalse(isNewerVersion("v1.1.0", "1.1.0"))
+        assertFalse(isNewerVersion("v1.1", "1.1.0"))
+        assertFalse(isNewerVersion("v1.0.9", "1.1.0"))
+        assertFalse(isNewerVersion("latest", "1.1.0"))
     }
 
     @Test
