@@ -2,6 +2,8 @@ package app.dualaudio
 
 import app.dualaudio.audio.AudioDelayBuffer
 import app.dualaudio.audio.WifiAudioBridgeClient
+import app.dualaudio.audio.WifiAudioBridgeServer
+import app.dualaudio.audio.splitSignedDelay
 import app.dualaudio.data.AudioCaptureState
 import app.dualaudio.data.CaptureMode
 import app.dualaudio.data.MirrorRoute
@@ -69,6 +71,35 @@ class DualAudioCoreUnitTest {
         assertEquals("192.168.1.25" to 8765, WifiAudioBridgeClient.parseEndpoint("192.168.1.25"))
         assertEquals("10.0.0.4" to 8888, WifiAudioBridgeClient.parseEndpoint(" 10.0.0.4:8888 "))
         assertNull(WifiAudioBridgeClient.parseEndpoint("   "))
+    }
+
+    @Test
+    fun parsePinNeedsExactlySixDigits() {
+        assertEquals("012345", WifiAudioBridgeClient.parsePin("http://10.0.0.4:8765/?pin=012345"))
+        assertEquals("10.0.0.4" to 8765, WifiAudioBridgeClient.parseEndpoint("http://10.0.0.4:8765/?pin=012345"))
+        assertNull(WifiAudioBridgeClient.parsePin("http://10.0.0.4:8765"))
+        assertNull(WifiAudioBridgeClient.parsePin("/ws?pin=12345"))
+        assertNull(WifiAudioBridgeClient.parsePin("/ws?pin=1234567"))
+    }
+
+    @Test
+    fun bridgeRejectsWrongPinsAndThenLocks() {
+        val server = WifiAudioBridgeServer()
+        val good = "/ws?pin=${server.pin}"
+        val wrong = "/ws?pin=" + if (server.pin == "000000") "000001" else "000000"
+
+        assertEquals(101, server.authorize(good))
+        assertEquals(403, server.authorize("/ws"))
+        repeat(WifiAudioBridgeServer.MAX_WRONG_PINS - 1) { assertEquals(403, server.authorize(wrong)) }
+        assertEquals(429, server.authorize(wrong))
+        assertEquals(429, server.authorize(good))
+    }
+
+    @Test
+    fun positiveDelayHoldsBackSecondDevice() {
+        assertEquals(0 to 120, splitSignedDelay(120))
+        assertEquals(80 to 0, splitSignedDelay(-80))
+        assertEquals(0 to 0, splitSignedDelay(0))
     }
 
     @Test

@@ -7,6 +7,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
 
+/** Splits a signed offset into (device 1, device 2) delays: negative delays device 1, positive device 2. */
+internal fun splitSignedDelay(offsetMs: Int): Pair<Int, Int> = max(-offsetMs, 0) to max(offsetMs, 0)
+
 /**
  * Coordinates playback to two or three physical outputs (Wired + BT, Dual Bluetooth, or Wired + 2x BT).
  * Supports zero-allocation RustAudioBridge with off-heap DirectByteBuffers for 2-device routes,
@@ -45,13 +48,7 @@ class DualOutputDispatcher(
     private var volume1Gain = (initialVolume1Percent.coerceIn(0, 150) / 100f)
 
     @Volatile
-    private var volume2Gain = if (mirrorRoute == MirrorRoute.BLUETOOTH_ONLY ||
-                                 mirrorRoute == MirrorRoute.DUAL_BLUETOOTH ||
-                                 mirrorRoute == MirrorRoute.WIFI_BRIDGE) {
-        (initialVolume1Percent.coerceIn(0, 150) / 100f)
-    } else {
-        (initialVolume2Percent.coerceIn(0, 150) / 100f)
-    }
+    private var volume2Gain = (initialVolume2Percent.coerceIn(0, 150) / 100f)
 
     @Volatile
     private var volume3Gain = (initialVolume3Percent.coerceIn(0, 150) / 100f)
@@ -200,8 +197,9 @@ class DualOutputDispatcher(
             track3?.volumeGain = volume3Gain
         } else {
             // Kotlin fallback mode for 2-device routes:
-            track1?.delayMs = max(-currentDelayMs, 0)
-            track2?.delayMs = max(currentDelayMs, 0)
+            val (delay1Ms, delay2Ms) = splitSignedDelay(currentDelayMs)
+            track1?.delayMs = delay1Ms
+            track2?.delayMs = delay2Ms
             track1?.volumeGain = volume1Gain
             track2?.volumeGain = volume2Gain
         }

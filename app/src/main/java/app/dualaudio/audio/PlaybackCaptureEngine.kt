@@ -39,7 +39,8 @@ class PlaybackCaptureEngine(
     private val listener: OnAudioChunkCapturedListener
 ) {
     @Volatile
-    private var isRecording = false
+    var isRecording = false
+        private set
 
     /** Elapsed-realtime timestamp of the last successful read, used by the service watchdog. */
     @Volatile
@@ -92,6 +93,7 @@ class PlaybackCaptureEngine(
                     "AudioRecord initialization failed. Android may still consider the capture " +
                         "session busy — stop and start DualAudio again."
                 )
+                record.release()
                 return
             }
 

@@ -10,6 +10,9 @@ import android.content.SharedPreferences
  */
 object SettingsPreferences {
     private const val PREFS_NAME = "dualaudio_preferences"
+    // Written only by the :audio process. SharedPreferences is not multi-process safe: sharing one file
+    // made the service overwrite delay/volume changes saved by the UI process.
+    private const val SESSION_PREFS_NAME = "dualaudio_session"
     private const val KEY_WIRED_DELAY_MS = "key_wired_delay_ms"
     private const val KEY_WIRED_VOLUME_PERCENT = "key_wired_volume_percent"
     private const val KEY_MIRROR_ROUTE = "key_mirror_route"
@@ -30,6 +33,10 @@ object SettingsPreferences {
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private fun getSessionPrefs(context: Context): SharedPreferences {
+        return context.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     fun getWiredDelayMs(context: Context): Int {
@@ -63,7 +70,7 @@ object SettingsPreferences {
 
     /** Remembers the local file and output route so they can be resumed after a process kill. */
     fun saveLastLocalFile(context: Context, uri: String, fileName: String, route: MirrorRoute) {
-        getPrefs(context).edit()
+        getSessionPrefs(context).edit()
             .putString(KEY_LAST_FILE_URI, uri)
             .putString(KEY_LAST_FILE_NAME, fileName)
             .putString(KEY_LAST_FILE_ROUTE, route.name)
@@ -72,16 +79,16 @@ object SettingsPreferences {
     }
 
     fun saveLastLocalPositionMs(context: Context, positionMs: Long) {
-        getPrefs(context).edit().putLong(KEY_LAST_FILE_POS_MS, positionMs.coerceAtLeast(0L)).apply()
+        getSessionPrefs(context).edit().putLong(KEY_LAST_FILE_POS_MS, positionMs.coerceAtLeast(0L)).apply()
     }
 
     fun getLastLocalPositionMs(context: Context): Long {
-        return getPrefs(context).getLong(KEY_LAST_FILE_POS_MS, 0L).coerceAtLeast(0L)
+        return getSessionPrefs(context).getLong(KEY_LAST_FILE_POS_MS, 0L).coerceAtLeast(0L)
     }
 
     /** Returns (uri, fileName, route) for the last local-file session, or null when nothing was playing. */
     fun getLastLocalFile(context: Context): Triple<String, String, MirrorRoute>? {
-        val prefs = getPrefs(context)
+        val prefs = getSessionPrefs(context)
         val uri = prefs.getString(KEY_LAST_FILE_URI, null) ?: return null
         val name = prefs.getString(KEY_LAST_FILE_NAME, null) ?: "Audio File"
         val routeName = prefs.getString(KEY_LAST_FILE_ROUTE, MirrorRoute.BOTH_OUTPUTS.name)
@@ -94,7 +101,7 @@ object SettingsPreferences {
     }
 
     fun clearLastLocalFile(context: Context) {
-        getPrefs(context).edit()
+        getSessionPrefs(context).edit()
             .remove(KEY_LAST_FILE_URI)
             .remove(KEY_LAST_FILE_NAME)
             .remove(KEY_LAST_FILE_ROUTE)

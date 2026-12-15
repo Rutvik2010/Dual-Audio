@@ -19,6 +19,9 @@ import java.util.Base64
 import kotlin.math.abs
 import kotlin.math.max
 
+/** The host answered but turned us away; [message] is shown to the user as is. */
+private class BridgeRefusedException(message: String) : IOException(message)
+
 interface OnBridgeReceiverListener {
     fun onBridgeConnected(displayUrl: String)
     fun onBridgePcm(bytesWritten: Int, peakAmplitude: Float)
@@ -36,6 +39,10 @@ class WifiAudioBridgeClient(
 ) {
     @Volatile
     private var isRunning = false
+
+    /** While true (phone call) incoming audio is read and dropped, so playback resumes live afterwards. */
+    @Volatile
+    var muted = false
 
     private var socket: Socket? = null
     private var audioTrack: AudioTrack? = null
@@ -97,6 +104,8 @@ class WifiAudioBridgeClient(
             listener.onBridgeConnected(displayUrl)
 
             readFramesLoop(input, out, track)
+        } catch (e: BridgeRefusedException) {
+            disconnectReason = e.message
         } catch (e: IOException) {
             if (isRunning) {
                 Log.w("DualAudio", "Wi-Fi Bridge receiver connection ended", e)
@@ -130,7 +139,7 @@ class WifiAudioBridgeClient(
         val wsKey = Base64.getEncoder().encodeToString(keyBytes)
 
         val request = (
-            "GET /ws HTTP/1.1\r\n" +
+            "GET /ws?pin=${parsePin(rawUrl).orEmpty()} HTTP/1.1\r\n" +
                 "Host: $host:$port\r\n" +
                 "Upgrade: websocket\r\n" +
                 "Connection: Upgrade\r\n" +
@@ -155,8 +164,11 @@ class WifiAudioBridgeClient(
             if (matched == 4) break
         }
         val statusLine = headerBuf.toString(Charsets.US_ASCII.name()).lineSequence().firstOrNull().orEmpty()
-        if (!statusLine.contains("101")) {
-            throw IOException("Unexpected server response: $statusLine")
+        when (statusLine.split(' ').getOrNull(1)) {
+            "101" -> Unit
+            "403" -> throw BridgeRefusedException("Wrong PIN. Enter the 6-digit PIN shown on the host phone.")
+            "429" -> throw BridgeRefusedException("Too many wrong PINs. Stop and restart the bridge on the host phone.")
+            else -> throw IOException("Unexpected server response: $statusLine")
         }
     }
 
@@ -201,7 +213,7 @@ class WifiAudioBridgeClient(
                 0x09 -> sendMaskedControlFrame(out, 0x8A, payload) // Ping -> Pong
                 0x02, 0x00 -> {
                     val usable = payload.size - (payload.size % 4)
-                    if (usable > 0) {
+                    if (usable > 0 && !muted) {
                         writeToAudioTrack(track, payload, usable)
                         val peak = computePeak(payload, usable)
                         listener.onBridgePcm(usable, peak)
@@ -313,6 +325,11 @@ class WifiAudioBridgeClient(
     companion object {
         private const val SAMPLE_RATE = 48000
         private const val MAX_FRAME_BYTES = 256 * 1024
+
+        private val PIN_IN_URL = Regex("[?&]pin=(\\d{6})(?!\\d)")
+
+        /** Returns the 6-digit PIN carried in a bridge link (`http://host:port/?pin=123456`), or null. */
+        fun parsePin(url: String): String? = PIN_IN_URL.find(url)?.groupValues?.get(1)
 
         fun parseEndpoint(input: String): Pair<String, Int>? {
             val trimmed = input.trim()

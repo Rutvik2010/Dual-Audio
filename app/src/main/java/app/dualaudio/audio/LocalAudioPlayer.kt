@@ -113,6 +113,7 @@ class LocalAudioPlayer(
 
             if (audioTrackIndex == -1 || inputFormat == null) {
                 listener.onCaptureError("Selected file does not contain a supported audio track.")
+                listener.onPlaybackCompleted()
                 return
             }
 
@@ -311,7 +312,7 @@ class LocalAudioPlayer(
         } catch (e: Exception) {
             if (isPlaying) {
                 Log.e("DualAudio", "Local file decode failed", e)
-                listener.onCaptureError("Decoding error: ${e.message}")
+                listener.onCaptureError("This file could not be played: ${e.message}")
                 listener.onPlaybackCompleted()
             }
         } finally {

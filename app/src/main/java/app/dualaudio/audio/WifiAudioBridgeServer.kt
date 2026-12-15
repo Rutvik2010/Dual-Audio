@@ -13,9 +13,12 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Lightweight local HTTP + RFC 6455 WebSocket server that streams 48 kHz 16-bit stereo PCM audio
@@ -23,6 +26,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * This lets a second phone play the stream to a second Bluetooth headset simultaneously, working
  * around Android's single-A2DP hardware limit without requiring root or extra dongles.
+ *
+ * Listeners must present the session [pin].
+ * shortcut: audio and PIN travel unencrypted, add TLS if the bridge must be safe on untrusted Wi-Fi.
  */
 class WifiAudioBridgeServer(
     private val preferredPort: Int = DEFAULT_PORT,
@@ -30,6 +36,10 @@ class WifiAudioBridgeServer(
 ) {
     @Volatile
     private var isRunning = false
+
+    /** New random 6-digit PIN for every bridge session. */
+    internal val pin: String = "%06d".format(java.util.Locale.ROOT, SecureRandom().nextInt(1_000_000))
+    private val wrongPins = AtomicInteger()
 
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
@@ -42,7 +52,7 @@ class WifiAudioBridgeServer(
         private set
 
     fun start(): String? {
-        if (isRunning) return currentUrl()
+        if (isRunning) return linkWithPin()
 
         val socket = try {
             ServerSocket(preferredPort)
@@ -64,9 +74,8 @@ class WifiAudioBridgeServer(
             start()
         }
         startDiscoveryResponder()
-        val url = currentUrl()
-        Log.i("DualAudio", "WifiAudioBridgeServer listening at $url (port=$boundPort)")
-        return url
+        Log.i("DualAudio", "WifiAudioBridgeServer listening at ${currentUrl()} (port=$boundPort)")
+        return linkWithPin()
     }
 
     fun stop() {
@@ -107,6 +116,20 @@ class WifiAudioBridgeServer(
 
     fun clientCount(): Int = clients.size
 
+    private fun linkWithPin(): String? = currentUrl()?.let { "$it/?pin=$pin" }
+
+    /**
+     * HTTP status for a listener asking for [path]: 101 accepted, 403 wrong PIN, 429 locked. The lock
+     * lasts until the bridge restarts, so the PIN cannot be guessed by trying them all.
+     */
+    internal fun authorize(path: String): Int {
+        if (wrongPins.get() >= MAX_WRONG_PINS) return 429
+        if (WifiAudioBridgeClient.parsePin(path) == pin) return 101
+        wrongPins.incrementAndGet()
+        return 403
+    }
+
+    /** Address without the PIN: this is what discovery announces to the whole network. */
     fun currentUrl(): String? {
         if (!isRunning || boundPort <= 0) return null
         val ip = findLocalIpv4Address() ?: return null
@@ -192,8 +215,16 @@ class WifiAudioBridgeServer(
             val wsKey = headers["sec-websocket-key"]
             val upgrade = headers["upgrade"]
             if (wsKey != null && upgrade.equals("websocket", ignoreCase = true)) {
-                val acceptKey = computeWebSocketAccept(wsKey)
                 val out = socket.getOutputStream()
+                val status = authorize(headers[REQUEST_PATH].orEmpty())
+                if (status != 101) {
+                    val refusal = "HTTP/1.1 $status Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    out.write(refusal.toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                    socket.close()
+                    return
+                }
+                val acceptKey = computeWebSocketAccept(wsKey)
                 val handshake = (
                     "HTTP/1.1 101 Switching Protocols\r\n" +
                         "Upgrade: websocket\r\n" +
@@ -252,6 +283,7 @@ class WifiAudioBridgeServer(
         if (lines.isEmpty() || !lines[0].startsWith("GET ")) return null
 
         val map = HashMap<String, String>()
+        map[REQUEST_PATH] = lines[0].split(' ')[1]
         for (i in 1 until lines.size) {
             val line = lines[i]
             val idx = line.indexOf(':')
@@ -311,8 +343,14 @@ class WifiAudioBridgeServer(
         private fun writeLoop() {
             try {
                 while (active && isRunning) {
-                    val pcm = queue.take()
-                    writeBinaryFrame(output, pcm)
+                    val pcm = queue.poll(5, TimeUnit.SECONDS)
+                    if (pcm != null) {
+                        writeBinaryFrame(output, pcm)
+                    } else {
+                        // Nothing to play (paused or in a call): ping so the receiver does not time out.
+                        output.write(byteArrayOf(0x89.toByte(), 0))
+                        output.flush()
+                    }
                 }
             } catch (_: InterruptedException) {
             } catch (_: IOException) {
@@ -368,6 +406,10 @@ class WifiAudioBridgeServer(
 
     companion object {
         const val DEFAULT_PORT = 8765
+        internal const val MAX_WRONG_PINS = 20
+
+        /** Key for the request path in the header map; a real header name cannot contain ':'. */
+        private const val REQUEST_PATH = ":path"
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
         /**
@@ -414,6 +456,8 @@ class WifiAudioBridgeServer(
   p{margin:0 0 20px;color:#6E6A61;font-size:13px;line-height:1.45}
   button{width:100%;padding:14px 16px;border:0;border-radius:12px;background:#D94E1F;color:#fff;font-size:15px;font-weight:600;cursor:pointer}
   button.stop{background:#181715}
+  label{display:block;margin-bottom:14px;font-size:13px;color:#6E6A61}
+  input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border:1px solid #CCC7BB;border-radius:12px;background:#fff;color:#181715;font-size:20px;letter-spacing:.2em;text-align:center}
   .hint{margin-top:14px;font-size:12px;color:#8A857B}
 </style>
 </head>
@@ -422,6 +466,9 @@ class WifiAudioBridgeServer(
   <span id="badge" class="badge">READY</span>
   <h1>Dual Audio Bridge</h1>
   <p id="status">Connect your Bluetooth headset to this phone, then tap below to listen live.</p>
+  <label>PIN shown on the host phone
+    <input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 digits">
+  </label>
   <button id="btn">Start Listening</button>
   <div class="hint">48 kHz Stereo · Local Wi-Fi / Hotspot</div>
 </div>
@@ -430,6 +477,8 @@ let ctx = null, ws = null, nextTime = 0, running = false;
 const btn = document.getElementById("btn");
 const badge = document.getElementById("badge");
 const statusEl = document.getElementById("status");
+const pinEl = document.getElementById("pin");
+pinEl.value = new URLSearchParams(location.search).get("pin") || "";
 
 function setUi(live, msg) {
   badge.textContent = live ? "LIVE" : "READY";
@@ -439,16 +488,20 @@ function setUi(live, msg) {
   statusEl.textContent = msg;
 }
 
-function stopStream() {
+function stopStream(msg) {
   running = false;
   if (ws) { try { ws.close(); } catch (e) {} ws = null; }
   if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
   nextTime = 0;
-  setUi(false, "Disconnected. Tap Start Listening to reconnect.");
+  setUi(false, msg || "Disconnected. Tap Start Listening to reconnect.");
 }
 
 btn.onclick = async () => {
   if (running) { stopStream(); return; }
+  const pin = pinEl.value.trim();
+  if (!/^[0-9]{6}$/.test(pin)) { setUi(false, "Enter the 6-digit PIN shown on the host phone."); pinEl.focus(); return; }
+  let opened = false;
+  const closed = () => { if (running) stopStream(opened ? "" : "Could not connect. Check the PIN on the host phone and try again."); };
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   ctx = new AudioCtx({ sampleRate: 48000 });
   if (ctx.state === "suspended") await ctx.resume();
@@ -457,12 +510,12 @@ btn.onclick = async () => {
   setUi(true, "Connecting to host phone...");
 
   const proto = location.protocol === "https:" ? "wss://" : "ws://";
-  ws = new WebSocket(proto + location.host + "/ws");
+  ws = new WebSocket(proto + location.host + "/ws?pin=" + pin);
   ws.binaryType = "arraybuffer";
 
-  ws.onopen = () => setUi(true, "Streaming live audio to this phone.");
-  ws.onclose = () => { if (running) stopStream(); };
-  ws.onerror = () => { if (running) stopStream(); };
+  ws.onopen = () => { opened = true; setUi(true, "Streaming live audio to this phone."); };
+  ws.onclose = closed;
+  ws.onerror = closed;
   ws.onmessage = (ev) => {
     if (!ctx || !running) return;
     const pcm = new Int16Array(ev.data);

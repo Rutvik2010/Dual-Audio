@@ -6,7 +6,6 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -59,8 +58,8 @@ class SpikePlayer {
     }
 
     /**
-     * Plays a synchronized click every 600 ms to [device1] and [device2], applying [delayMs] so
-     * users can tune the slider until both clicks merge into a single clean beat.
+     * Plays a synchronized click every 600 ms to [device1] and [device2], applying [delayMs] in
+     * the same direction as [DualOutputDispatcher] (positive delays [device2]) so users can tune the slider until both clicks merge into a single clean beat.
      */
     @Synchronized
     fun startSyncPing(device1: AudioDeviceInfo?, device2: AudioDeviceInfo?, delayMs: Int) {
@@ -188,9 +187,9 @@ class SpikePlayer {
             }
             System.arraycopy(scratch1, 0, scratch2, 0, chunkBytes)
 
-            val d = pingDelayMs
-            val delay1Bytes = if (d > 0) (d * 192) and -4 else 0
-            val delay2Bytes = if (d < 0) (abs(d) * 192) and -4 else 0
+            val (delay1Ms, delay2Ms) = splitSignedDelay(pingDelayMs)
+            val delay1Bytes = delay1Ms * 192
+            val delay2Bytes = delay2Ms * 192
 
             val chunk1 = routePingBuffer(delayBuf1, scratch1, delay1Bytes, out1, silenceChunk)
             val chunk2 = routePingBuffer(delayBuf2, scratch2, delay2Bytes, out2, silenceChunk)

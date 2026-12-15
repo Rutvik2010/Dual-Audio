@@ -468,14 +468,16 @@ class MainActivity : ComponentActivity() {
                     capabilityReport = fresh
                     showCapabilityScanCard = true
                 },
-                onStartWifiReceiverRequested = { url ->
-                    val cleaned = url.trim()
+                onStartWifiReceiverRequested = { url, pin ->
+                    val cleaned = url.trimEnd('/')
                     if (cleaned.isEmpty()) {
                         Toast.makeText(this, "Enter the Host phone's link first", Toast.LENGTH_SHORT).show()
+                    } else if (pin.length != 6) {
+                        Toast.makeText(this, "Enter the 6-digit PIN shown on the host phone", Toast.LENGTH_SHORT).show()
                     } else {
                         savedBridgeUrl = cleaned
                         SettingsPreferences.setLastBridgeUrl(this, cleaned)
-                        DualAudioService.startWifiReceiver(this, cleaned)
+                        DualAudioService.startWifiReceiver(this, "$cleaned/?pin=$pin")
                     }
                 },
                 onStopRequested = { DualAudioService.stop(this) },

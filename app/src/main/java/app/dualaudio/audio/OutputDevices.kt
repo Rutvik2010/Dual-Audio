@@ -115,7 +115,8 @@ object OutputDevices {
         }
 
         // 2. Check active media playback configurations (e.g. Apple Music, YouTube)
-        try {
+        // (audioDeviceInfo only exists on Android 12+; Android 10/11 use the fallback below)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) try {
             val activeConfigs = audioManager.activePlaybackConfigurations
             val mediaTrack = activeConfigs.firstOrNull { config ->
                 config.audioAttributes.usage == android.media.AudioAttributes.USAGE_MEDIA &&
@@ -123,12 +124,9 @@ object OutputDevices {
             }
             if (mediaTrack?.audioDeviceInfo != null) {
                 val devType = mediaTrack.audioDeviceInfo!!.type
-                if (devType == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return true
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-                    (devType == AudioDeviceInfo.TYPE_BLE_HEADSET || devType == AudioDeviceInfo.TYPE_BLE_BROADCAST)) {
-                    return true
-                }
-                return false
+                return devType == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    devType == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    devType == AudioDeviceInfo.TYPE_BLE_BROADCAST
             }
         } catch (_: Exception) {}
 
@@ -162,7 +160,7 @@ object OutputDevices {
         }
 
         // 2. Active media playback configuration (e.g. Spotify, Apple Music, YouTube)
-        try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) try {
             val activeConfigs = audioManager.activePlaybackConfigurations
             val mediaConfig = activeConfigs.firstOrNull { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_MEDIA && it.audioDeviceInfo != null }
             val mediaDev = mediaConfig?.audioDeviceInfo
@@ -198,6 +196,12 @@ object OutputDevices {
             val bt1 = btPair.first
             val bt2 = btPair.second
             return Pair(bt1, bt2)
+        }
+
+        // DualAudio feeds both outputs itself here, so keep Wired second: the delay and the "Wired"
+        // volume always apply to the second output.
+        if (mirrorRoute == app.dualaudio.data.MirrorRoute.BOTH_OUTPUTS && wired != null && bluetooth != null) {
+            return Pair(bluetooth, wired)
         }
 
         // Check which device is the active media sink right now

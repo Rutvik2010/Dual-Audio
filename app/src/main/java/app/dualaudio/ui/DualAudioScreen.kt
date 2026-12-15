@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -81,6 +83,7 @@ import app.dualaudio.audio.DualBtSupportStatus
 import app.dualaudio.audio.OutputDevice
 import app.dualaudio.audio.OutputDevices
 import app.dualaudio.audio.SpikePlayer
+import app.dualaudio.audio.WifiAudioBridgeClient
 import app.dualaudio.data.AudioCaptureState
 import app.dualaudio.data.CaptureMode
 import app.dualaudio.data.MirrorRoute
@@ -121,7 +124,7 @@ fun DualAudioScreen(
     showCapabilityScanCard: Boolean = false,
     onDismissCapabilityCard: () -> Unit = {},
     onRescanCapabilities: () -> Unit = {},
-    onStartWifiReceiverRequested: (String) -> Unit = {},
+    onStartWifiReceiverRequested: (url: String, pin: String) -> Unit = { _, _ -> },
     onStopRequested: () -> Unit,
     onToggleLocalPause: () -> Unit = {},
     onSeekLocalTo: (Long) -> Unit = {},
@@ -174,6 +177,7 @@ fun DualAudioScreen(
         )
     }
     var receiverUrlInput by remember(initialBridgeUrl) { mutableStateOf(initialBridgeUrl) }
+    var receiverPinInput by remember { mutableStateOf("") }
 
     LaunchedEffect(discoveredBridgeUrl) {
         if (!discoveredBridgeUrl.isNullOrBlank() && receiverUrlInput.isBlank()) {
@@ -262,6 +266,13 @@ fun DualAudioScreen(
 
     val activeRoute = if (captureState.isRunning) captureState.mirrorRoute else selectedMirrorRoute
     val activeMode = routeToMode(activeRoute)
+    // The music app plays Wired itself and we only feed Bluetooth: the faders swap roles and Wired
+    // cannot be delayed.
+    val wiredPlaysNatively = activeMode == OutputMode.WIRED_BT &&
+        activeRoute != MirrorRoute.BOTH_OUTPUTS &&
+        activeSourceTab == SourceTab.SYSTEM &&
+        wiredDevice != null && bluetoothDevice != null &&
+        !captureState.isBluetoothMain
 
     Box(
         modifier = modifier
@@ -325,8 +336,8 @@ fun DualAudioScreen(
                             bridgeUrl = discoveredBridgeUrl,
                             onConnect = {
                                 receiverUrlInput = discoveredBridgeUrl
+                                receiverPinInput = ""
                                 activeSourceTab = SourceTab.WIFI_RECEIVER
-                                onStartWifiReceiverRequested(discoveredBridgeUrl)
                             }
                         )
                     }
@@ -342,7 +353,14 @@ fun DualAudioScreen(
                     item {
                         WifiReceiverCard(
                             urlInput = receiverUrlInput,
-                            onUrlChanged = { receiverUrlInput = it },
+                            onUrlChanged = { input ->
+                                // A link copied on the host carries the PIN: move it to its own field.
+                                val pin = WifiAudioBridgeClient.parsePin(input)
+                                if (pin != null) receiverPinInput = pin
+                                receiverUrlInput = if (pin != null) input.substringBefore('?') else input
+                            },
+                            pinInput = receiverPinInput,
+                            onPinChanged = { input -> receiverPinInput = input.filter(Char::isDigit).take(6) },
                             isRunning = captureState.isRunning,
                             statusMessage = captureState.statusMessage,
                             totalBytesProcessed = captureState.totalBytesProcessed,
@@ -417,6 +435,7 @@ fun DualAudioScreen(
                     item {
                         ChannelFadersCard(
                             activeMode = activeMode,
+                            wiredPlaysNatively = wiredPlaysNatively,
                             wiredDevice = wiredDevice,
                             bluetoothDevice = bluetoothDevice,
                             secondBluetoothDevice = secondBluetoothDevice,
@@ -449,6 +468,7 @@ fun DualAudioScreen(
                         VernierSyncCard(
                             delayMs = captureState.wiredDelayMs,
                             activeMode = activeMode,
+                            wiredPlaysNatively = wiredPlaysNatively,
                             isRunning = captureState.isRunning,
                             wiredDevice = wiredDevice,
                             bluetoothDevice = bluetoothDevice,
@@ -468,7 +488,10 @@ fun DualAudioScreen(
                     when {
                         captureState.isRunning -> onStopRequested()
                         activeSourceTab == SourceTab.LOCAL_FILE -> onPickLocalFileRequested()
-                        activeSourceTab == SourceTab.WIFI_RECEIVER -> onStartWifiReceiverRequested(receiverUrlInput)
+                        activeSourceTab == SourceTab.WIFI_RECEIVER -> onStartWifiReceiverRequested(
+                            receiverUrlInput.trim(),
+                            receiverPinInput
+                        )
                         else -> onStartSystemCaptureRequested(selectedMirrorRoute)
                     }
                 },
@@ -1086,7 +1109,7 @@ private fun NearbyBridgeBanner(
                 color = TactileColors.Green
             ) {
                 Text(
-                    text = "Auto-Connect",
+                    text = "Enter PIN",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
@@ -1310,7 +1333,7 @@ private fun SignalSplitWell(
                             } else {
                                 "Browser / App"
                             },
-                            subtitle = captureState.bridgeUrl ?: "Start to get link",
+                            subtitle = captureState.bridgeUrl?.substringBefore("/?pin=") ?: "Start to get link",
                             connected = captureState.bridgeClientCount > 0,
                             modifier = Modifier.weight(1f)
                         )
@@ -1363,14 +1386,14 @@ private fun SignalSplitWell(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutputNodeTile(
-                            role = "BT 1 · DELAYED",
+                            role = "BT 1 · MAIN",
                             name = deviceTitle(bluetoothDevice, "Bluetooth 1"),
                             subtitle = if (bluetoothDevice != null) "Bluetooth A2DP" else "Not connected",
                             connected = bluetoothDevice != null,
                             modifier = Modifier.weight(1f)
                         )
                         OutputNodeTile(
-                            role = "BT 2 · MAIN",
+                            role = "BT 2 · MIRROR",
                             name = secondBluetoothDevice?.let { deviceTitle(it, "Bluetooth 2") }
                                 ?: standbyBluetoothName
                                 ?: "Bluetooth 2",
@@ -1484,7 +1507,7 @@ private fun WifiBridgeInstructionsCard(
                     )
                     Text(
                         text = if (isRunning && bridgeUrl != null) {
-                            bridgeUrl
+                            bridgeUrl.substringBefore("/?pin=")
                         } else {
                             "Tap Start Wi-Fi Bridge below to generate URL"
                         },
@@ -1495,6 +1518,16 @@ private fun WifiBridgeInstructionsCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val pin = bridgeUrl?.let(WifiAudioBridgeClient::parsePin)
+                    if (isRunning && pin != null) {
+                        Text(
+                            text = "PIN $pin",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = Mono,
+                            color = TactileColors.Ink
+                        )
+                    }
                 }
                 if (isRunning && bridgeUrl != null) {
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1502,7 +1535,7 @@ private fun WifiBridgeInstructionsCard(
                         onClick = {
                             val cb = context.getSystemService(ClipboardManager::class.java)
                             cb?.setPrimaryClip(ClipData.newPlainText("Dual Audio Bridge URL", bridgeUrl))
-                            Toast.makeText(context, "Link copied: $bridgeUrl", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Link copied (includes the PIN)", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(8.dp),
                         color = TactileColors.Ink
@@ -1523,7 +1556,7 @@ private fun WifiBridgeInstructionsCard(
                     "1. Connect both phones to the same Wi-Fi (or turn on this phone's Hotspot).\n" +
                     "2. Pair BT #1 to this phone, and BT #2 to the 2nd phone.\n" +
                     "3. Tap Start Wi-Fi Bridge below.\n" +
-                    "4. On the 2nd phone, open the link above in Chrome/Safari OR open Dual Audio → Join Wi-Fi Bridge.",
+                    "4. On the 2nd phone, open the link above in Chrome/Safari OR open Dual Audio → Join Wi-Fi Bridge. Enter the PIN shown here.",
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = TactileColors.InkMuted
@@ -1553,6 +1586,8 @@ private fun WifiBridgeInstructionsCard(
 private fun WifiReceiverCard(
     urlInput: String,
     onUrlChanged: (String) -> Unit,
+    pinInput: String,
+    onPinChanged: (String) -> Unit,
     isRunning: Boolean,
     statusMessage: String,
     totalBytesProcessed: Long,
@@ -1688,11 +1723,21 @@ private fun WifiReceiverCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = onPinChanged,
+                    enabled = !isRunning,
+                    singleLine = true,
+                    label = { Text("PIN shown on the host phone") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Text(
                     text = "Receiver Instructions:\n" +
                         "1. Connect this phone to the Host phone's Wi-Fi or Hotspot — nearby hosts appear automatically at the top.\n" +
                         "2. Connect Bluetooth Headset #2 to this phone.\n" +
-                        "3. Tap Auto-Connect when detected, or enter the http://... link manually.\n" +
+                        "3. Tap Enter PIN when a host is detected (or enter its http://... link), then type the PIN shown on the host.\n" +
                         "4. Tap Join Wi-Fi Bridge below (stays alive in the background, or use Chrome with the same link).",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -1783,6 +1828,7 @@ private fun OutputNodeTile(
 @Composable
 private fun ChannelFadersCard(
     activeMode: OutputMode,
+    wiredPlaysNatively: Boolean,
     wiredDevice: OutputDevice?,
     bluetoothDevice: OutputDevice?,
     secondBluetoothDevice: OutputDevice?,
@@ -1814,22 +1860,6 @@ private fun ChannelFadersCard(
                 OutputMode.DUAL_BT -> {
                     TactileChannelFader(
                         title = deviceTitle(bluetoothDevice, "BT 1 Out"),
-                        subtitle = "Offset ${wiredDelayMs} ms · Boost to 120%",
-                        volumePercent = wiredVolume,
-                        maxPercent = 120,
-                        unityMarkerPercent = 100,
-                        accentColor = TactileColors.Ink,
-                        valueColor = if (wiredVolume > 100f) TactileColors.Orange else TactileColors.Ink,
-                        scaleLabels = listOf("0", "30", "60", "90", "120"),
-                        onDragStart = onWiredDragStart,
-                        onVolumeChange = onWiredVolumeChange,
-                        onDragEnd = onWiredDragEnd
-                    )
-
-                    FaderDivider()
-
-                    TactileChannelFader(
-                        title = deviceTitle(secondBluetoothDevice, "BT 2 Out"),
                         subtitle = "System media volume",
                         volumePercent = bluetoothVolume,
                         maxPercent = 100,
@@ -1840,6 +1870,22 @@ private fun ChannelFadersCard(
                         onDragStart = onBluetoothDragStart,
                         onVolumeChange = onBluetoothVolumeChange,
                         onDragEnd = onBluetoothDragEnd
+                    )
+
+                    FaderDivider()
+
+                    TactileChannelFader(
+                        title = deviceTitle(secondBluetoothDevice, "BT 2 Out"),
+                        subtitle = "Offset ${wiredDelayMs} ms · Boost to 120%",
+                        volumePercent = wiredVolume,
+                        maxPercent = 120,
+                        unityMarkerPercent = 100,
+                        accentColor = TactileColors.Ink,
+                        valueColor = if (wiredVolume > 100f) TactileColors.Orange else TactileColors.Ink,
+                        scaleLabels = listOf("0", "30", "60", "90", "120"),
+                        onDragStart = onWiredDragStart,
+                        onVolumeChange = onWiredVolumeChange,
+                        onDragEnd = onWiredDragEnd
                     )
                 }
 
@@ -1931,11 +1977,12 @@ private fun ChannelFadersCard(
                 OutputMode.WIRED_BT -> {
                     val wiredSub = when {
                         wiredVolume > 100f -> "Boost active (+${(wiredVolume - 100f).roundToInt()}%)"
+                        wiredPlaysNatively -> "Mirrored copy · Boost to 120%"
                         wiredDelayMs == 0 -> "Direct (0 ms delay)"
                         else -> "Delayed +$wiredDelayMs ms · Boost to 120%"
                     }
                     TactileChannelFader(
-                        title = "Wired Out",
+                        title = if (wiredPlaysNatively) "Bluetooth Out" else "Wired Out",
                         subtitle = wiredSub,
                         volumePercent = wiredVolume,
                         maxPercent = 120,
@@ -1951,8 +1998,8 @@ private fun ChannelFadersCard(
                     FaderDivider()
 
                     TactileChannelFader(
-                        title = "Bluetooth Out",
-                        subtitle = if (bluetoothDevice != null) {
+                        title = if (wiredPlaysNatively) "Wired Out" else "Bluetooth Out",
+                        subtitle = if (bluetoothDevice != null && !wiredPlaysNatively) {
                             "${deviceTitle(bluetoothDevice, "A2DP")} · System media"
                         } else {
                             "System media volume"
@@ -2159,6 +2206,7 @@ private fun TactileChannelFader(
 private fun VernierSyncCard(
     delayMs: Int,
     activeMode: OutputMode,
+    wiredPlaysNatively: Boolean,
     isRunning: Boolean,
     wiredDevice: OutputDevice?,
     bluetoothDevice: OutputDevice?,
@@ -2173,8 +2221,9 @@ private fun VernierSyncCard(
     val clamped = delayMs.coerceIn(minDelay, maxDelay)
     val fraction = ((clamped - minDelay) / span).coerceIn(0f, 1f)
 
-    val pingDev1 = if (isDualBt) bluetoothDevice?.info else wiredDevice?.info
-    val pingDev2 = if (isDualBt) secondBluetoothDevice?.info else bluetoothDevice?.info
+    // Same order as the live engine: a positive delay holds back the second device.
+    val pingDev1 = bluetoothDevice?.info
+    val pingDev2 = if (isDualBt) secondBluetoothDevice?.info else wiredDevice?.info
     val canSyncPing = !isRunning && pingDev1 != null && pingDev2 != null
     val syncPingPlayer = remember { SpikePlayer() }
     var pingActive by remember { mutableStateOf(false) }
@@ -2226,13 +2275,14 @@ private fun VernierSyncCard(
                     )
                     Text(
                         text = when {
+                            wiredPlaysNatively -> "Not used: music plays on Wired directly"
                             rememberedDeviceName != null -> "Saved profile · $rememberedDeviceName"
                             isDualBt -> "Left delays BT 1 · Right delays BT 2"
                             activeMode == OutputMode.WIFI_BRIDGE -> "Delays 2nd phone stream to match host"
                             else -> "Holds wired audio to match wireless"
                         },
                         fontSize = 11.sp,
-                        color = if (rememberedDeviceName != null) TactileColors.GreenInk else TactileColors.InkMuted,
+                        color = if (rememberedDeviceName != null && !wiredPlaysNatively) TactileColors.GreenInk else TactileColors.InkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

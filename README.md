@@ -8,7 +8,7 @@ An Android app for streaming synchronized audio to multiple outputs at the same 
   - **Wired + BT**: Play simultaneously to wired/USB headphones and a Bluetooth headset.
   - **Dual BT**: Route directly to two Bluetooth headsets simultaneously (on phones/LE Audio Auracast stacks that support 2 active Bluetooth streams).
   - **3 Devices**: Wired/USB + 2× Bluetooth outputs at once with independent volume controls.
-  - **Wi-Fi Bridge**: Stream 48 kHz 16-bit stereo PCM over local Wi-Fi or mobile hotspot to a 2nd Android phone running Dual Audio (or a browser), with automatic UDP host discovery and one-tap **Auto-Connect**.
+  - **Wi-Fi Bridge**: Stream 48 kHz 16-bit stereo PCM over local Wi-Fi or mobile hotspot to a 2nd Android phone running Dual Audio (or a browser), with automatic UDP host discovery. Listeners enter the 6-digit PIN shown on the host phone (new for every session). The stream is not encrypted, so use a network you trust.
 - **2 Audio Sources**
   - **System Apps**: Capture live playback from apps like YouTube, Spotify, and Apple Music via Android `AudioPlaybackCapture` (`MediaProjection`).
   - **Local Audio File**: Built-in `MediaExtractor` + `MediaCodec` player with **Pause / Resume**, **Seek Bar**, `mm:ss` timer, lock-screen/headset `MediaSession` controls, notification controls, and automatic resume timestamp persistence.

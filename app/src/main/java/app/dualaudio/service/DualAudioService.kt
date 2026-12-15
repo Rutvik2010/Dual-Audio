@@ -103,6 +103,15 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
     @Volatile
     private var pausedForCall = false
 
+    /** True when the call, not the user, paused the local file, so it should resume afterwards. */
+    private var resumeLocalAfterCall = false
+
+    /** The music app plays Wired itself and we only feed Bluetooth, so Wired cannot be held back. */
+    private var wiredPlaysNatively = false
+
+    @Volatile
+    private var wiredIsSecondOutput = false
+
     @Volatile
     private var lastAudibleElapsedMs = 0L
 
@@ -344,13 +353,14 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
 
             ACTION_START_WIFI_RECEIVER -> {
                 val url = intent.getStringExtra(EXTRA_BRIDGE_URL).orEmpty().trim()
+                val shownUrl = url.substringBefore("/?pin=")
                 if (url.isNotEmpty()) {
                     val started = startForegroundServiceWithNotification(
-                        contentSubtitle = "Joining: $url",
+                        contentSubtitle = "Joining: $shownUrl",
                         fgsType = playbackFgsType()
                     )
                     if (started) {
-                        initWifiReceiver(url)
+                        initWifiReceiver(url, shownUrl)
                     }
                 } else {
                     finishSession("Stopped", "Enter the Host phone's link first.")
@@ -446,9 +456,12 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
 
     fun setWiredDelay(delayMs: Int) {
         currentWiredDelayMs = delayMs
-        dualOutputDispatcher?.setWiredDelay(delayMs)
+        dualOutputDispatcher?.setWiredDelay(dispatcherDelayMs())
         updateState { it.copy(wiredDelayMs = delayMs) }
     }
+
+    // Delaying Bluetooth when Wired is already ahead would only push the two further apart.
+    private fun dispatcherDelayMs(): Int = if (wiredPlaysNatively) 0 else currentWiredDelayMs
 
     fun setWiredVolume(volumePercent: Int) {
         currentWiredVolumePercent = volumePercent
@@ -540,6 +553,13 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         val engine = PlaybackCaptureEngine(projection, this)
         captureEngine = engine
         engine.start()
+        if (!engine.isRecording) {
+            finishSession(
+                status = "Capture failed",
+                error = _captureState.value.errorMessage ?: "Audio capture could not start. Tap Start again."
+            )
+            return
+        }
         Log.i("DualAudio", "PlaybackCaptureEngine started!")
 
         val statusText = when (mirrorRoute) {
@@ -609,7 +629,6 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         lastAudibleElapsedMs = SystemClock.elapsedRealtime()
         silenceHintShown = false
         pausedForCall = false
-        registerRuntimeWatchers()
         SettingsPreferences.saveLastLocalFile(this, uri.toString(), fileName, effectiveRoute)
         if (initialPositionMs > 0L) {
             SettingsPreferences.saveLastLocalPositionMs(this, initialPositionMs)
@@ -621,7 +640,6 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
 
         val player = LocalAudioPlayer(this, uri, this, initialPositionMs = initialPositionMs)
         localPlayer = player
-        player.start()
 
         updateState {
             it.copy(
@@ -639,18 +657,22 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 errorMessage = null
             )
         }
+
+        // Last, so a file that fails at once or a call already in progress is not overwritten above.
+        player.start()
+        registerRuntimeWatchers()
     }
 
-    private fun initWifiReceiver(url: String) {
+    private fun initWifiReceiver(url: String, shownUrl: String) {
         stopAudioSession(status = "Connecting…")
         acquireWakeLock()
 
         sessionMode = CaptureMode.WIFI_RECEIVER
         receiverChunkCounter = 0
-        activeStatusLabel = "Listening to $url"
+        activeStatusLabel = "Listening to $shownUrl"
         pausedForCall = false
-        startMediaSession("Wi-Fi Bridge Receiver", url)
-        startForegroundServiceWithNotification("Connecting: $url", currentFgsType)
+        startMediaSession("Wi-Fi Bridge Receiver", shownUrl)
+        startForegroundServiceWithNotification("Connecting: $shownUrl", currentFgsType)
         mainHandler.removeCallbacks(watchdogRunnable)
         mainHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
 
@@ -658,9 +680,9 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             it.copy(
                 mode = CaptureMode.WIFI_RECEIVER,
                 isRunning = true,
-                bridgeUrl = url,
+                bridgeUrl = shownUrl,
                 bridgeClientCount = 0,
-                statusMessage = "Connecting to $url…",
+                statusMessage = "Connecting to $shownUrl…",
                 errorMessage = null
             )
         }
@@ -672,14 +694,15 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                     mainHandler.post {
                         if (sessionMode != CaptureMode.WIFI_RECEIVER) return@post
                         activeStatusLabel = "Listening to $displayUrl"
-                        if (foregroundStarted) {
+                        currentNotificationSubtitle = "Listening: $displayUrl"
+                        if (foregroundStarted && !pausedForCall) {
                             val nm = getSystemService(NotificationManager::class.java)
-                            nm?.notify(NOTIFICATION_ID, buildForegroundNotification("Listening: $displayUrl"))
+                            nm?.notify(NOTIFICATION_ID, buildForegroundNotification(currentNotificationSubtitle))
                         }
                         updateState {
                             it.copy(
                                 bridgeUrl = displayUrl,
-                                statusMessage = "Listening to $displayUrl",
+                                statusMessage = if (pausedForCall) it.statusMessage else activeStatusLabel,
                                 errorMessage = null
                             )
                         }
@@ -713,11 +736,14 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         )
         bridgeReceiverClient = client
         client.start()
+        registerRuntimeWatchers()
     }
 
     private fun startDualOutputDispatcher(mirrorRoute: MirrorRoute, isLocalFile: Boolean = false) {
         val am = getSystemService(AudioManager::class.java)
         val devices = OutputDevices.list(am)
+        wiredPlaysNatively = false
+        wiredIsSecondOutput = false
 
         if (mirrorRoute == MirrorRoute.TRIPLE_OUTPUT) {
             val triple = OutputDevices.resolveTripleOutputs(am, devices)
@@ -775,7 +801,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 device2 = null,
                 mirrorRoute = MirrorRoute.WIFI_BRIDGE,
                 initialDelayMs = currentWiredDelayMs,
-                initialVolume1Percent = currentWiredVolumePercent,
+                initialVolume1Percent = 100,
                 initialVolume2Percent = currentWiredVolumePercent,
                 forceAllTracks = isLocalFile,
                 wifiBridge = bridge
@@ -807,14 +833,18 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         val roles = OutputDevices.resolveActiveRoles(am, devices, mirrorRoute)
         val mainDev = roles.first
         val mirrorDev = roles.second
+        wiredPlaysNatively = !isLocalFile && mirrorRoute != MirrorRoute.BOTH_OUTPUTS &&
+            mainDev?.kind == app.dualaudio.audio.OutputKind.WIRED
+        wiredIsSecondOutput = mirrorDev?.kind == app.dualaudio.audio.OutputKind.WIRED
 
         val dispatcher = DualOutputDispatcher(
             context = this,
             device1 = mainDev?.info,
             device2 = mirrorDev?.info,
             mirrorRoute = mirrorRoute,
-            initialDelayMs = currentWiredDelayMs,
-            initialVolume1Percent = currentWiredVolumePercent,
+            initialDelayMs = dispatcherDelayMs(),
+            // The app fader drives the second output; the first follows the system media volume.
+            initialVolume1Percent = if (mirrorDev != null) 100 else currentWiredVolumePercent,
             initialVolume2Percent = currentWiredVolumePercent,
             forceAllTracks = isLocalFile
         )
@@ -853,6 +883,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         Log.i("DualAudio", "stopAudioSession called (status=$status, error=$error)")
         sessionMode = CaptureMode.IDLE
         pausedForCall = false
+        resumeLocalAfterCall = false
         silenceHintShown = false
         activeDevice1Id = null
         activeDevice2Id = null
@@ -1084,7 +1115,8 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
     }
 
     private fun scheduleRouteRefresh() {
-        if (sessionMode == CaptureMode.IDLE) return
+        // A receiver has no dispatcher to re-route; Android moves its single track by itself.
+        if (sessionMode == CaptureMode.IDLE || sessionMode == CaptureMode.WIFI_RECEIVER) return
         mainHandler.removeCallbacks(routeRefreshRunnable)
         mainHandler.postDelayed(routeRefreshRunnable, ROUTE_REFRESH_DEBOUNCE_MS)
     }
@@ -1100,9 +1132,11 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 OutputDevices.firstBluetooth(devices) != null
             val active1WasExternal = activeDevice1Id != null &&
                 devices.none { it.id == activeDevice1Id && it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            if (!hasExternalNow && localPlayer?.isPlaybackPaused() == false &&
-                (activeDevice2Id != null || activeDevice3Id != null || active1WasExternal)
+            if (!hasExternalNow &&
+                (activeDevice2Id != null || activeDevice3Id != null || active1WasExternal) &&
+                (resumeLocalAfterCall || localPlayer?.isPlaybackPaused() == false)
             ) {
+                resumeLocalAfterCall = false
                 localPlayer?.pause()
                 Log.i("DualAudio", "External audio output disconnected during local playback; pausing automatically")
             }
@@ -1148,7 +1182,14 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         if (inCall && !pausedForCall) {
             pausedForCall = true
             Log.i("DualAudio", "Phone/VoIP call active (mode=$mode); pausing output dispatch")
-            updateMediaSessionState(PlaybackState.STATE_PAUSED)
+            bridgeReceiverClient?.muted = true
+            if (sessionMode == CaptureMode.LOCAL_FILE) {
+                // Really pause the file, otherwise it keeps running silently and the call skips part of it.
+                resumeLocalAfterCall = localPlayer?.isPlaybackPaused() == false
+                localPlayer?.pause()
+            } else {
+                updateMediaSessionState(PlaybackState.STATE_PAUSED)
+            }
             if (foregroundStarted) {
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(NOTIFICATION_ID, buildForegroundNotification("Paused during phone call"))
@@ -1157,7 +1198,13 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         } else if (!inCall && pausedForCall) {
             pausedForCall = false
             Log.i("DualAudio", "Call ended (mode=$mode); resuming output dispatch")
-            updateMediaSessionState(PlaybackState.STATE_PLAYING)
+            bridgeReceiverClient?.muted = false
+            if (sessionMode != CaptureMode.LOCAL_FILE) {
+                updateMediaSessionState(PlaybackState.STATE_PLAYING)
+            } else if (resumeLocalAfterCall) {
+                resumeLocalAfterCall = false
+                localPlayer?.resume()
+            }
             if (foregroundStarted) {
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(NOTIFICATION_ID, buildForegroundNotification(currentNotificationSubtitle))
@@ -1195,6 +1242,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
     private fun toggleLocalFilePause() {
         if (sessionMode != CaptureMode.LOCAL_FILE) return
         val player = localPlayer ?: return
+        if (pausedForCall) return
         val paused = player.togglePause()
         if (!paused) {
             lastAudibleElapsedMs = SystemClock.elapsedRealtime()
@@ -1306,7 +1354,9 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         chunkCounter++
         // Throttle UI/StateFlow updates to ~10 times per second to keep CPU and video playback buttery smooth
         if (chunkCounter % 20 == 0) {
-            val telemetry = dualOutputDispatcher?.getTripleTelemetry()
+            val telemetry = dualOutputDispatcher?.getTripleTelemetry()?.let {
+                if (wiredIsSecondOutput) Triple(it.second, it.first, it.third) else it
+            }
             updateState { current ->
                 current.copy(
                     totalBytesProcessed = current.totalBytesProcessed + (length.toLong() * 20),
@@ -1334,7 +1384,9 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             // last fraction of a second is not cut off.
             mainHandler.postDelayed({
                 if (sessionMode == CaptureMode.LOCAL_FILE && localPlayer === finishedPlayer) {
-                    finishSession(status = "Playback finished", error = null)
+                    // Keep the reason when decoding failed; a new session clears it.
+                    val error = _captureState.value.errorMessage
+                    finishSession(if (error == null) "Playback finished" else "Playback failed", error)
                 }
             }, PLAYBACK_DRAIN_MS)
         }
@@ -1401,7 +1453,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                     }
 
                     override fun onPlay() {
-                        if (sessionMode == CaptureMode.LOCAL_FILE) {
+                        if (sessionMode == CaptureMode.LOCAL_FILE && !pausedForCall) {
                             localPlayer?.resume()
                             lastAudibleElapsedMs = SystemClock.elapsedRealtime()
                             lastChunkElapsedMs = lastAudibleElapsedMs
@@ -1410,6 +1462,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
 
                     override fun onPause() {
                         if (sessionMode == CaptureMode.LOCAL_FILE) {
+                            resumeLocalAfterCall = false
                             localPlayer?.pause()
                         } else {
                             finishSession("Stopped", null)
@@ -1609,6 +1662,10 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                 val messenger = Messenger(service)
                 serviceBoundMessenger = messenger
+                // A reused :audio process still has old settings cached, so send ours before it
+                // answers with its state.
+                sendToService(MSG_SET_WIRED_DELAY, arg1 = _captureState.value.wiredDelayMs)
+                sendToService(MSG_SET_WIRED_VOLUME, arg1 = _captureState.value.wiredVolumePercent)
                 sendToService(MSG_REGISTER_CLIENT, replyTo = clientReplyMessenger)
             }
 
