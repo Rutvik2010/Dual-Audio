@@ -1,13 +1,17 @@
 package app.dualaudio
 
 import app.dualaudio.audio.AudioDelayBuffer
+import app.dualaudio.audio.OutputDevices
 import app.dualaudio.audio.WifiAudioBridgeClient
 import app.dualaudio.audio.WifiAudioBridgeServer
 import app.dualaudio.audio.splitSignedDelay
 import app.dualaudio.data.AudioCaptureState
 import app.dualaudio.data.CaptureMode
+import app.dualaudio.data.GuidedSync
 import app.dualaudio.data.MirrorRoute
 import app.dualaudio.data.isNewerVersion
+import app.dualaudio.ui.qrMatrix
+import com.google.zxing.qrcode.decoder.Decoder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,6 +117,43 @@ class DualAudioCoreUnitTest {
         assertFalse(isNewerVersion("v1.1", "1.1.0"))
         assertFalse(isNewerVersion("v1.0.9", "1.1.0"))
         assertFalse(isNewerVersion("latest", "1.1.0"))
+    }
+
+    @Test
+    fun guidedSyncFindsTheRealDelayFromWhichClickCameFirst() {
+        for (low in listOf(0, -300)) {
+            for (target in low..300 step 7) {
+                var sync = GuidedSync(low, 300)
+                var answers = 0
+                val promised = sync.answersLeft
+                while (!sync.isDone) {
+                    // Too little delay means the second device is still heard first.
+                    sync = sync.heardFirst(secondDevice = sync.delayMs < target)
+                    answers++
+                }
+                assertTrue("target=$target got=${sync.delayMs}", kotlin.math.abs(sync.delayMs - target) <= 6)
+                assertTrue("promised=$promised took=$answers", kotlin.math.abs(promised - answers) <= 1)
+            }
+        }
+    }
+
+    @Test
+    fun routeFollowsWhatIsConnected() {
+        assertEquals(MirrorRoute.BLUETOOTH_ONLY, OutputDevices.automaticRoute(hasWired = true, bluetoothCount = 1))
+        assertEquals(MirrorRoute.DUAL_BLUETOOTH, OutputDevices.automaticRoute(hasWired = false, bluetoothCount = 2))
+        assertEquals(MirrorRoute.TRIPLE_OUTPUT, OutputDevices.automaticRoute(hasWired = true, bluetoothCount = 2))
+    }
+
+    @Test
+    fun qrCodeReadsBackAsTheLink() {
+        val link = "http://192.168.43.1:8765/?pin=042317"
+        val withMargin = qrMatrix(link)
+        // The decoder wants the code alone, without the white margin around it.
+        val box = withMargin.enclosingRectangle
+        val code = com.google.zxing.common.BitMatrix(box[2])
+        for (x in 0 until box[2]) for (y in 0 until box[2]) if (withMargin[box[0] + x, box[1] + y]) code.set(x, y)
+        assertEquals(link, Decoder().decode(code).text)
+        assertTrue("needs a white margin to scan", box[0] >= 4)
     }
 
     @Test

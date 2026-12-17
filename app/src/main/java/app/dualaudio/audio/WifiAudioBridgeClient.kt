@@ -109,12 +109,12 @@ class WifiAudioBridgeClient(
         } catch (e: IOException) {
             if (isRunning) {
                 Log.w("DualAudio", "Wi-Fi Bridge receiver connection ended", e)
-                disconnectReason = "Could not connect to $displayUrl (${e.message ?: "disconnected"})"
+                disconnectReason = "Couldn't reach the other phone. Check that it is still sharing and both are on the same Wi-Fi."
             }
         } catch (e: Exception) {
             if (isRunning) {
                 Log.e("DualAudio", "Wi-Fi Bridge receiver failed", e)
-                disconnectReason = "Receiver error: ${e.message}"
+                disconnectReason = "The connection failed: ${e.message}"
             }
         } finally {
             isRunning = false
@@ -166,8 +166,8 @@ class WifiAudioBridgeClient(
         val statusLine = headerBuf.toString(Charsets.US_ASCII.name()).lineSequence().firstOrNull().orEmpty()
         when (statusLine.split(' ').getOrNull(1)) {
             "101" -> Unit
-            "403" -> throw BridgeRefusedException("Wrong PIN. Enter the 6-digit PIN shown on the host phone.")
-            "429" -> throw BridgeRefusedException("Too many wrong PINs. Stop and restart the bridge on the host phone.")
+            "403" -> throw BridgeRefusedException("That code is wrong. Type the 6 digits shown on the other phone.")
+            "429" -> throw BridgeRefusedException("Too many wrong codes. Stop sharing on the other phone, then start again for a new code.")
             else -> throw IOException("Unexpected server response: $statusLine")
         }
     }

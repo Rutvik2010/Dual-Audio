@@ -11,6 +11,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import app.dualaudio.data.MirrorRoute
 
 /** Simple category for an audio output device. */
 enum class OutputKind {
@@ -66,6 +67,13 @@ object OutputDevices {
                 kind = kindOf(info.type)
             )
         }
+    }
+
+    /** Picks the route for what is connected, so nobody has to choose a mode by hand. */
+    fun automaticRoute(hasWired: Boolean, bluetoothCount: Int): MirrorRoute = when {
+        bluetoothCount < 2 -> MirrorRoute.BLUETOOTH_ONLY
+        hasWired -> MirrorRoute.TRIPLE_OUTPUT
+        else -> MirrorRoute.DUAL_BLUETOOTH
     }
 
     /** Returns the first available wired headphone or headset device. */

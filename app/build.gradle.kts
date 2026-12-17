@@ -20,8 +20,8 @@ android {
         applicationId = "app.dualaudio"
         minSdk = 29     // Android 10: needed later for capturing other apps' audio
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 4
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -59,5 +59,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
 }

@@ -7,6 +7,7 @@ kotlin = "2.4.20"           # Kotlin language + Compose compiler plugin
 activityCompose = "1.13.0"
 composeBom = "2026.09.00"
 junit = "4.13.2"
+zxing = "3.5.3"
 
 [libraries]
 # Lets an Android screen (Activity) show Compose UI.
@@ -16,6 +17,8 @@ androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", versi
 # Compose core UI + Material 3 widgets (buttons, cards, radio buttons...).
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+# Makes the QR code that a second phone scans to listen.
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
