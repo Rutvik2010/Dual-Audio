@@ -90,8 +90,7 @@ class PlaybackCaptureEngine(
 
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 listener.onCaptureError(
-                    "AudioRecord initialization failed. Android may still consider the capture " +
-                        "session busy — stop and start DualAudio again."
+                    "Android is still busy with the last session. Tap Stop, then Start again."
                 )
                 record.release()
                 return
@@ -106,7 +105,7 @@ class PlaybackCaptureEngine(
                 start()
             }
         } catch (e: Exception) {
-            listener.onCaptureError("Failed to start audio playback capture: ${e.message}")
+            listener.onCaptureError("Dual Audio couldn't pick up the sound: ${e.message}")
             // If the record never became the active instance, release it here or it leaks a
             // native audio input until the process dies.
             if (created != null && created !== audioRecord) {
@@ -177,8 +176,7 @@ class PlaybackCaptureEngine(
                 if (consecutiveErrors >= MAX_CONSECUTIVE_READ_ERRORS) {
                     if (isRecording) {
                         listener.onCaptureError(
-                            "Audio capture stopped (code $bytesRead). DualAudio will try to " +
-                                "re-open the audio input automatically."
+                            "The sound dropped out. Dual Audio is trying to get it back."
                         )
                     }
                     break

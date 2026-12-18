@@ -1,19 +1,29 @@
 package app.dualaudio
 
+import android.media.AudioFormat
 import app.dualaudio.audio.AudioDelayBuffer
+import app.dualaudio.audio.LocalAudioPlayer
+import app.dualaudio.audio.OutputDevices
 import app.dualaudio.audio.WifiAudioBridgeClient
 import app.dualaudio.audio.WifiAudioBridgeServer
 import app.dualaudio.audio.splitSignedDelay
 import app.dualaudio.data.AudioCaptureState
 import app.dualaudio.data.CaptureMode
+import app.dualaudio.data.GuidedSync
 import app.dualaudio.data.MirrorRoute
 import app.dualaudio.data.isNewerVersion
+import app.dualaudio.ui.qrMatrix
+import com.google.zxing.qrcode.decoder.Decoder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.EOFException
+import java.nio.ByteBuffer
 
 class DualAudioCoreUnitTest {
 
@@ -67,6 +77,73 @@ class DualAudioCoreUnitTest {
         assertArrayEquals(byteArrayOf(5, 6, 7, 8, 9, 10, 11, 12), out)
     }
 
+    /** A 10 ms chunk whose frames are numbered, so a delayed frame shows when it went in. */
+    private fun numberedChunk(tick: Int): ByteArray {
+        val bytes = ByteBuffer.allocate(480 * 4)
+        repeat(480) { bytes.putInt(tick * 480 + it) }
+        return bytes.array()
+    }
+
+    @Test
+    fun delayLineHoldsAudioBackByExactlyTheRequestedTime() {
+        for (delayMs in listOf(0, 1, 5, 10, 11, 120, 155, 500)) {
+            val line = AudioDelayBuffer()
+            var heard = 0
+            for (tick in 0 until 60) {
+                val out = line.delay(numberedChunk(tick), delayMs) ?: continue
+                heard++
+                assertEquals("delay=$delayMs", tick * 480 - delayMs * 48, ByteBuffer.wrap(out).int)
+            }
+            assertTrue("delay=$delayMs never played", heard > 0)
+        }
+    }
+
+    @Test
+    fun delayLineFollowsTheSliderWhilePlaying() {
+        val line = AudioDelayBuffer()
+        var tick = 0
+        for (delayMs in listOf(100, 30, 200, 0, 7)) {
+            var out: ByteArray? = null
+            repeat(40) { out = line.delay(numberedChunk(tick++), delayMs) }
+            assertEquals((tick - 1) * 480 - delayMs * 48, ByteBuffer.wrap(out!!).int)
+        }
+    }
+
+    @Test
+    fun hiResPcmKeepsTheTop16Bits() {
+        // Left 0x1234xx, right 0x8001xx (negative), little-endian, after 2 bytes that must be skipped.
+        val pcm24 = byteArrayOf(9, 9, 0x56, 0x34, 0x12, 0x7F, 0x01, 0x80.toByte())
+        val pcm32 = byteArrayOf(9, 9, 0x78, 0x56, 0x34, 0x12, 0x00, 0x7F, 0x01, 0x80.toByte())
+        val expected = shortArrayOf(0x1234, 0x8001.toShort())
+        assertArrayEquals(
+            expected,
+            LocalAudioPlayer.convertToStereoShorts(ByteBuffer.wrap(pcm24), 2, 6, AudioFormat.ENCODING_PCM_24BIT_PACKED, 2)
+        )
+        assertArrayEquals(
+            expected,
+            LocalAudioPlayer.convertToStereoShorts(ByteBuffer.wrap(pcm32), 2, 8, AudioFormat.ENCODING_PCM_32BIT, 2)
+        )
+        assertArrayEquals(
+            shortArrayOf(0x1234, 0x1234),
+            LocalAudioPlayer.convertToStereoShorts(ByteBuffer.wrap(pcm24), 2, 3, AudioFormat.ENCODING_PCM_24BIT_PACKED, 1)
+        )
+    }
+
+    @Test
+    fun bridgeFindsCloseFramesOnlyAtFrameBoundaries() {
+        val mask = byteArrayOf(1, 2, 3, 4)
+        // Payload full of 0x88, which looks like a Close frame when read from the middle.
+        val longText = byteArrayOf(0x81.toByte(), 0xFE.toByte(), 0x01, 0x2C) + mask + ByteArray(300) { 0x88.toByte() }
+        val pong = byteArrayOf(0x8A.toByte(), 0x80.toByte()) + mask
+        val close = byteArrayOf(0x88.toByte(), 0x80.toByte()) + mask
+        val input = ByteArrayInputStream(longText + pong + close)
+
+        assertEquals(0x1, WifiAudioBridgeServer.skipFrame(input))
+        assertEquals(0xA, WifiAudioBridgeServer.skipFrame(input))
+        assertEquals(WifiAudioBridgeServer.OPCODE_CLOSE, WifiAudioBridgeServer.skipFrame(input))
+        assertThrows(EOFException::class.java) { WifiAudioBridgeServer.skipFrame(input) }
+    }
+
     @Test
     fun parseBridgeEndpointHandlesSchemesAndDefaults() {
         assertEquals("192.168.43.1" to 9001, WifiAudioBridgeClient.parseEndpoint("http://192.168.43.1:9001"))
@@ -113,6 +190,43 @@ class DualAudioCoreUnitTest {
         assertFalse(isNewerVersion("v1.1", "1.1.0"))
         assertFalse(isNewerVersion("v1.0.9", "1.1.0"))
         assertFalse(isNewerVersion("latest", "1.1.0"))
+    }
+
+    @Test
+    fun guidedSyncFindsTheRealDelayFromWhichClickCameFirst() {
+        for (low in listOf(0, -300)) {
+            for (target in low..300 step 7) {
+                var sync = GuidedSync(low, 300)
+                var answers = 0
+                val promised = sync.answersLeft
+                while (!sync.isDone) {
+                    // Too little delay means the second device is still heard first.
+                    sync = sync.heardFirst(secondDevice = sync.delayMs < target)
+                    answers++
+                }
+                assertTrue("target=$target got=${sync.delayMs}", kotlin.math.abs(sync.delayMs - target) <= 6)
+                assertTrue("promised=$promised took=$answers", kotlin.math.abs(promised - answers) <= 1)
+            }
+        }
+    }
+
+    @Test
+    fun routeFollowsWhatIsConnected() {
+        assertEquals(MirrorRoute.BLUETOOTH_ONLY, OutputDevices.automaticRoute(hasWired = true, bluetoothCount = 1))
+        assertEquals(MirrorRoute.DUAL_BLUETOOTH, OutputDevices.automaticRoute(hasWired = false, bluetoothCount = 2))
+        assertEquals(MirrorRoute.TRIPLE_OUTPUT, OutputDevices.automaticRoute(hasWired = true, bluetoothCount = 2))
+    }
+
+    @Test
+    fun qrCodeReadsBackAsTheLink() {
+        val link = "http://192.168.43.1:8765/?pin=042317"
+        val withMargin = qrMatrix(link)
+        // The decoder wants the code alone, without the white margin around it.
+        val box = withMargin.enclosingRectangle
+        val code = com.google.zxing.common.BitMatrix(box[2])
+        for (x in 0 until box[2]) for (y in 0 until box[2]) if (withMargin[box[0] + x, box[1] + y]) code.set(x, y)
+        assertEquals(link, Decoder().decode(code).text)
+        assertTrue("needs a white margin to scan", box[0] >= 4)
     }
 
     @Test

@@ -159,8 +159,6 @@ class SpikePlayer {
         val delayBuf2 = AudioDelayBuffer(capacityBytes = 192000)
         val scratch1 = ByteArray(chunkBytes)
         val scratch2 = ByteArray(chunkBytes)
-        val out1 = ByteArray(chunkBytes)
-        val out2 = ByteArray(chunkBytes)
 
         var frameCounter = 0L
         val periodFrames = (PING_SAMPLE_RATE * 0.65).toLong()
@@ -188,11 +186,8 @@ class SpikePlayer {
             System.arraycopy(scratch1, 0, scratch2, 0, chunkBytes)
 
             val (delay1Ms, delay2Ms) = splitSignedDelay(pingDelayMs)
-            val delay1Bytes = delay1Ms * 192
-            val delay2Bytes = delay2Ms * 192
-
-            val chunk1 = routePingBuffer(delayBuf1, scratch1, delay1Bytes, out1, silenceChunk)
-            val chunk2 = routePingBuffer(delayBuf2, scratch2, delay2Bytes, out2, silenceChunk)
+            val chunk1 = delayBuf1.delay(scratch1, delay1Ms) ?: silenceChunk
+            val chunk2 = delayBuf2.delay(scratch2, delay2Ms) ?: silenceChunk
 
             try {
                 t1?.write(chunk1, 0, chunk1.size)
@@ -202,29 +197,6 @@ class SpikePlayer {
                 break
             }
         }
-    }
-
-    private fun routePingBuffer(
-        delayBuffer: AudioDelayBuffer,
-        input: ByteArray,
-        targetBytes: Int,
-        out: ByteArray,
-        silenceChunk: ByteArray
-    ): ByteArray {
-        if (targetBytes <= 0) {
-            delayBuffer.clear()
-            return input
-        }
-        delayBuffer.write(input, 0, input.size)
-        val avail = delayBuffer.available()
-        if (avail > targetBytes + input.size) {
-            delayBuffer.discard(avail - targetBytes - input.size)
-        }
-        if (delayBuffer.available() < targetBytes) {
-            return silenceChunk
-        }
-        delayBuffer.read(out, 0, out.size)
-        return out
     }
 
     @Synchronized

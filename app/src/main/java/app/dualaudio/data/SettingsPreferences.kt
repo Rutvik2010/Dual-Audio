@@ -21,7 +21,7 @@ object SettingsPreferences {
     private const val KEY_LAST_FILE_ROUTE = "key_last_file_route"
     private const val KEY_LAST_FILE_POS_MS = "key_last_file_pos_ms"
     private const val KEY_LAST_BRIDGE_URL = "key_last_bridge_url"
-    private const val KEY_INITIAL_SCAN_DONE = "key_initial_scan_done"
+    private const val KEY_ROUTE_OVERRIDE = "key_route_override"
     private const val KEY_CONFIRMED_DUAL_BT = "key_confirmed_dual_bt"
     private const val KEY_ONBOARDING_DONE = "key_onboarding_done"
     private const val KEY_PERMISSIONS_PROMPTED = "key_permissions_prompted"
@@ -117,12 +117,14 @@ object SettingsPreferences {
         getPrefs(context).edit().putString(KEY_LAST_BRIDGE_URL, url.trim()).apply()
     }
 
-    fun isInitialScanDone(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_INITIAL_SCAN_DONE, false)
+    /** The route picked by hand in Settings, or null to choose automatically. */
+    fun getRouteOverride(context: Context): MirrorRoute? {
+        val name = getPrefs(context).getString(KEY_ROUTE_OVERRIDE, null)
+        return MirrorRoute.entries.firstOrNull { it.name == name }
     }
 
-    fun setInitialScanDone(context: Context, done: Boolean = true) {
-        getPrefs(context).edit().putBoolean(KEY_INITIAL_SCAN_DONE, done).apply()
+    fun setRouteOverride(context: Context, route: MirrorRoute?) {
+        getPrefs(context).edit().putString(KEY_ROUTE_OVERRIDE, route?.name).apply()
     }
 
     fun isConfirmedDualBt(context: Context): Boolean {

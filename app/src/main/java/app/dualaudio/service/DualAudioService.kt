@@ -14,6 +14,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.projection.MediaProjection
@@ -71,6 +72,8 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
     private var mediaProjection: MediaProjection? = null
     private var captureEngine: PlaybackCaptureEngine? = null
     private var localPlayer: LocalAudioPlayer? = null
+    // Swapped on the main thread while the audio thread reads it.
+    @Volatile
     private var dualOutputDispatcher: DualOutputDispatcher? = null
     private var wifiBridgeServer: WifiAudioBridgeServer? = null
     private var bridgeReceiverClient: WifiAudioBridgeClient? = null
@@ -89,10 +92,10 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
     private var lastSavedLocalPosMs = -1L
     private var lastNotifiedLocalPaused: Boolean? = null
     private var lastMediaDurationMs = -1L
-    private var currentNotificationSubtitle = "Streaming active"
+    private var currentNotificationSubtitle = "Playing"
     private var currentFgsType = 0
     private var activeRoute = MirrorRoute.BLUETOOTH_ONLY
-    private var activeStatusLabel = "Dual Streaming: Active"
+    private var activeStatusLabel = "Playing"
     private var activeDevice1Id: Int? = null
     private var activeDevice2Id: Int? = null
     private var activeDevice3Id: Int? = null
@@ -149,7 +152,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             Log.w("DualAudio", "MediaProjection was stopped by Android or the user.")
             finishSession(
                 status = "Capture stopped",
-                error = "Android ended media capture. Start Dual Audio again to renew capture permission."
+                error = "Android stopped sharing the sound. Tap Start to carry on."
             )
         }
 
@@ -183,7 +186,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 ) {
                     silenceHintShown = true
                     updateState {
-                        it.copy(statusMessage = "Listening for audio (some DRM apps block capture)")
+                        it.copy(statusMessage = AudioCaptureState.STATUS_SILENT)
                     }
                 }
             }
@@ -197,6 +200,32 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 mainHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
             }
         }
+    }
+
+    private val sleepRunnable = Runnable {
+        Log.i("DualAudio", "Sleep timer ended the session")
+        pauseOtherApps()
+        finishSession("Sleep timer ended", null)
+    }
+
+    private fun setSleepTimer(minutes: Int) {
+        mainHandler.removeCallbacks(sleepRunnable)
+        if (minutes <= 0 || sessionMode == CaptureMode.IDLE) {
+            updateState { it.copy(sleepAtMs = null) }
+            return
+        }
+        val delayMs = minutes * 60_000L
+        // The session holds a wake lock, so this fires on time with the screen off.
+        mainHandler.postDelayed(sleepRunnable, delayMs)
+        updateState { it.copy(sleepAtMs = SystemClock.elapsedRealtime() + delayMs) }
+    }
+
+    /** Taking audio focus for good makes the music app pause; otherwise it plays on after we stop. */
+    private fun pauseOtherApps() {
+        val am = getSystemService(AudioManager::class.java) ?: return
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).build()
+        am.requestAudioFocus(request)
+        am.abandonAudioFocusRequest(request)
     }
 
     private val connectedClients = CopyOnWriteArraySet<Messenger>()
@@ -221,6 +250,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 MSG_SET_BT_VOLUME -> updateState { it.copy(bluetoothVolumePercent = msg.arg1) }
                 MSG_SET_BT_MAIN_STATUS -> updateState { it.copy(isBluetoothMain = msg.arg1 != 0) }
                 MSG_STOP_SESSION -> finishSession("Stopped", null)
+                MSG_SET_SLEEP_TIMER -> setSleepTimer(msg.arg1)
                 MSG_TOGGLE_PAUSE -> toggleLocalFilePause()
                 MSG_SEEK_TO -> {
                     val targetMs = msg.data?.getLong(EXTRA_SEEK_MS, 0L) ?: 0L
@@ -300,12 +330,12 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
 
                 if (resultCode != 0 && resultData != null) {
                     val subtitle = when (mirrorRoute) {
-                        MirrorRoute.BLUETOOTH_ONLY -> "Dual: Bluetooth + Wired"
-                        MirrorRoute.WIRED_ONLY -> "Dual: Wired Music + Bluetooth"
-                        MirrorRoute.BOTH_OUTPUTS -> "Dual Output Streaming"
-                        MirrorRoute.DUAL_BLUETOOTH -> "Dual Bluetooth (BT 1 + BT 2)"
-                        MirrorRoute.TRIPLE_OUTPUT -> "Triple Output (Wired + BT 1 + BT 2)"
-                        MirrorRoute.WIFI_BRIDGE -> "Wi-Fi Audio Bridge (BT 1 + 2nd Phone)"
+                        MirrorRoute.BLUETOOTH_ONLY -> "Playing to both headphones"
+                        MirrorRoute.WIRED_ONLY -> "Playing to both headphones"
+                        MirrorRoute.BOTH_OUTPUTS -> "Playing to both headphones"
+                        MirrorRoute.DUAL_BLUETOOTH -> "Playing to both headphones"
+                        MirrorRoute.TRIPLE_OUTPUT -> "Playing to all three headphones"
+                        MirrorRoute.WIFI_BRIDGE -> "Sharing with another phone"
                     }
                     val started = startForegroundServiceWithNotification(
                         contentSubtitle = subtitle,
@@ -322,7 +352,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                     )
                     finishSession(
                         status = "Capture permission missing",
-                        error = "Android did not return a capture token. Tap Start again."
+                        error = "Android didn't give permission to share the sound. Tap Start to try again."
                     )
                 }
             }
@@ -330,7 +360,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             ACTION_START_LOCAL_FILE -> {
                 applyStartAudioExtras(intent)
                 val fileUriString = intent.getStringExtra(EXTRA_FILE_URI)
-                val fileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "Local Audio File"
+                val fileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "Audio file"
                 val routeName = intent.getStringExtra(EXTRA_MIRROR_ROUTE) ?: MirrorRoute.BOTH_OUTPUTS.name
                 val localRoute = try {
                     MirrorRoute.valueOf(routeName)
@@ -363,7 +393,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                         initWifiReceiver(url, shownUrl)
                     }
                 } else {
-                    finishSession("Stopped", "Enter the Host phone's link first.")
+                    finishSession("Stopped", "Enter the link from the other phone first.")
                 }
             }
 
@@ -510,7 +540,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             updateState {
                 it.copy(
                     isRunning = false,
-                    errorMessage = "Could not start the foreground service: ${e.message}"
+                    errorMessage = "Android didn't let Dual Audio start: ${e.message}"
                 )
             }
             stopSelf()
@@ -534,7 +564,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             Log.e("DualAudio", "MediaProjection is null!")
             finishSession(
                 status = "Capture failed",
-                error = "Failed to obtain MediaProjection token from system."
+                error = "Android couldn't share the sound. Tap Start to try again."
             )
             return
         }
@@ -556,20 +586,13 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         if (!engine.isRecording) {
             finishSession(
                 status = "Capture failed",
-                error = _captureState.value.errorMessage ?: "Audio capture could not start. Tap Start again."
+                error = _captureState.value.errorMessage ?: "Dual Audio couldn't pick up the sound. Tap Start to try again."
             )
             return
         }
         Log.i("DualAudio", "PlaybackCaptureEngine started!")
 
-        val statusText = when (mirrorRoute) {
-            MirrorRoute.BLUETOOTH_ONLY -> "Dual Streaming: Active (Smart Mirror)"
-            MirrorRoute.WIRED_ONLY -> "Dual Streaming: Active (Alternate Mirror)"
-            MirrorRoute.BOTH_OUTPUTS -> "Dual Streaming: Both Outputs"
-            MirrorRoute.DUAL_BLUETOOTH -> "Dual Bluetooth: Active (BT 1 + BT 2)"
-            MirrorRoute.TRIPLE_OUTPUT -> "Triple Output: Active (Wired + BT 1 + BT 2)"
-            MirrorRoute.WIFI_BRIDGE -> "Wi-Fi Bridge: Active"
-        }
+        val statusText = currentNotificationSubtitle
 
         sessionMode = CaptureMode.SYSTEM_CAPTURE
         activeRoute = mirrorRoute
@@ -578,7 +601,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         silenceHintShown = false
         pausedForCall = false
         registerRuntimeWatchers()
-        startMediaSession("Dual Audio Streaming", statusText)
+        startMediaSession("Dual Audio", statusText)
         // Re-post notification now that MediaSession is active so MediaStyle attaches the token.
         startForegroundServiceWithNotification(currentNotificationSubtitle, currentFgsType)
         lastChunkElapsedMs = SystemClock.elapsedRealtime()
@@ -625,7 +648,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         lastSavedLocalPosMs = initialPositionMs
         lastNotifiedLocalPaused = false
         lastMediaDurationMs = -1L
-        activeStatusLabel = "Playing local audio file: $fileName"
+        activeStatusLabel = "Playing $fileName"
         lastAudibleElapsedMs = SystemClock.elapsedRealtime()
         silenceHintShown = false
         pausedForCall = false
@@ -633,7 +656,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         if (initialPositionMs > 0L) {
             SettingsPreferences.saveLastLocalPositionMs(this, initialPositionMs)
         }
-        startMediaSession(fileName, "Local Audio · ${effectiveRoute.name}")
+        startMediaSession(fileName, "Dual Audio")
         startForegroundServiceWithNotification(currentNotificationSubtitle, currentFgsType)
         mainHandler.removeCallbacks(watchdogRunnable)
         mainHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
@@ -653,7 +676,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 localDurationMs = 0L,
                 localPositionMs = initialPositionMs,
                 isLocalPaused = false,
-                statusMessage = "Playing local audio file: $fileName",
+                statusMessage = "Playing $fileName",
                 errorMessage = null
             )
         }
@@ -671,7 +694,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         receiverChunkCounter = 0
         activeStatusLabel = "Listening to $shownUrl"
         pausedForCall = false
-        startMediaSession("Wi-Fi Bridge Receiver", shownUrl)
+        startMediaSession("Listening to another phone", shownUrl)
         startForegroundServiceWithNotification("Connecting: $shownUrl", currentFgsType)
         mainHandler.removeCallbacks(watchdogRunnable)
         mainHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
@@ -757,7 +780,8 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 mirrorRoute = MirrorRoute.TRIPLE_OUTPUT,
                 initialDelayMs = currentWiredDelayMs,
                 initialVolume1Percent = currentWiredVolumePercent,
-                initialVolume2Percent = _captureState.value.bluetoothVolumePercent,
+                // Bluetooth 1 already follows the system media volume; scaling it here would apply it twice.
+                initialVolume2Percent = 100,
                 initialVolume3Percent = currentThirdVolumePercent,
                 activeSystemDeviceId = activeSysId,
                 forceAllTracks = isLocalFile
@@ -820,7 +844,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                     bluetoothDeviceId = if (activeDev?.kind == app.dualaudio.audio.OutputKind.BLUETOOTH) activeDev.id else null,
                     secondBluetoothDeviceId = null,
                     primaryDeviceName = hostName,
-                    mirroredDeviceName = "Wi-Fi Bridge",
+                    mirroredDeviceName = "Another phone",
                     secondBluetoothDeviceName = null,
                     bridgeUrl = bridgeUrl,
                     bridgeClientCount = bridge.clientCount(),
@@ -890,6 +914,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         activeDevice3Id = null
         unregisterRuntimeWatchers()
         mainHandler.removeCallbacks(watchdogRunnable)
+        mainHandler.removeCallbacks(sleepRunnable)
         restartInProgress = false
         restartAttempts = 0
         nextRecoveryAtMs = 0L
@@ -954,7 +979,8 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 bridgeUrl = null,
                 bridgeClientCount = 0,
                 statusMessage = status,
-                errorMessage = error
+                errorMessage = error,
+                sleepAtMs = null
             )
         }
     }
@@ -979,7 +1005,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
 
         val engine = captureEngine
         if (engine == null) {
-            finishSession("Capture lost", "Audio capture is no longer available. Tap Start again.")
+            finishSession("Stopped", "Android stopped sharing the sound. Tap Start to carry on.")
             return
         }
 
@@ -997,7 +1023,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 "(attempt $restartAttempts)"
         )
         updateState {
-            it.copy(statusMessage = "Recovering audio capture…")
+            it.copy(statusMessage = "Getting the sound back…")
         }
 
         Thread({
@@ -1019,13 +1045,13 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 if (recovered) {
                     lastChunkElapsedMs = SystemClock.elapsedRealtime()
                     updateState {
-                        it.copy(statusMessage = "Dual Streaming: Active (recovered)", errorMessage = null)
+                        it.copy(statusMessage = activeStatusLabel, errorMessage = null)
                     }
                 } else {
                     updateState {
                         it.copy(
-                            statusMessage = "Dual Streaming: Active",
-                            errorMessage = "Audio capture keeps stopping. Try stopping and starting again."
+                            statusMessage = activeStatusLabel,
+                            errorMessage = "The sound keeps cutting out. Tap Stop, then Start again."
                         )
                     }
                 }
@@ -1192,9 +1218,9 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             }
             if (foregroundStarted) {
                 val nm = getSystemService(NotificationManager::class.java)
-                nm?.notify(NOTIFICATION_ID, buildForegroundNotification("Paused during phone call"))
+                nm?.notify(NOTIFICATION_ID, buildForegroundNotification(AudioCaptureState.STATUS_IN_CALL))
             }
-            updateState { it.copy(statusMessage = "Paused during phone call", peakAmplitude = 0f) }
+            updateState { it.copy(statusMessage = AudioCaptureState.STATUS_IN_CALL, peakAmplitude = 0f) }
         } else if (!inCall && pausedForCall) {
             pausedForCall = false
             Log.i("DualAudio", "Call ended (mode=$mode); resuming output dispatch")
@@ -1261,11 +1287,11 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             if (sessionMode == CaptureMode.LOCAL_FILE) {
                 val safePos = positionMs.coerceAtLeast(0L)
                 val safeDur = durationMs.coerceAtLeast(0L)
-                val label = localFileName ?: "Local Audio"
+                val label = localFileName ?: "Audio file"
                 val statusText = if (isPaused) {
                     "Paused: $label"
                 } else {
-                    "Playing local audio file: $label"
+                    "Playing $label"
                 }
                 activeStatusLabel = statusText
 
@@ -1293,7 +1319,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                         session.setMetadata(
                             MediaMetadata.Builder()
                                 .putString(MediaMetadata.METADATA_KEY_TITLE, label)
-                                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Local Audio · ${activeRoute.name}")
+                                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Dual Audio")
                                 .putLong(MediaMetadata.METADATA_KEY_DURATION, safeDur)
                                 .build()
                         )
@@ -1421,10 +1447,10 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "DualAudio Streaming Service",
+                "Playback",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows persistent status while dual audio streaming is active"
+                description = "Shows what is playing, with a stop button"
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
@@ -1543,7 +1569,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         ).build()
 
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("DualAudio Streaming Active")
+            .setContentTitle("Dual Audio is on")
             .setContentText(contentText)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(openAppPendingIntent)
@@ -1627,6 +1653,7 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
         private const val MSG_STOP_SESSION = 9
         private const val MSG_TOGGLE_PAUSE = 10
         private const val MSG_SEEK_TO = 11
+        private const val MSG_SET_SLEEP_TIMER = 12
 
         private const val WATCHDOG_INTERVAL_MS = 2_000L
         private const val STALL_TIMEOUT_MS = 5_000L
@@ -1767,6 +1794,11 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
             _captureState.update { it.copy(thirdVolumePercent = volumePercent) }
             activeInstance?.setThirdVolume(volumePercent)
             sendToService(MSG_SET_THIRD_VOLUME, arg1 = volumePercent)
+        }
+
+        /** Stops playback after [minutes]; 0 turns the timer off. */
+        fun setSleepTimer(minutes: Int) {
+            sendToService(MSG_SET_SLEEP_TIMER, arg1 = minutes)
         }
 
         fun updateBluetoothVolume(percent: Int) {

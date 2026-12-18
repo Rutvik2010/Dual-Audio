@@ -3,7 +3,9 @@ package app.dualaudio.audio
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -361,12 +363,8 @@ class WifiAudioBridgeServer(
 
         private fun readLoop() {
             try {
-                val buf = ByteArray(256)
                 while (active && isRunning) {
-                    val read = input.read(buf)
-                    if (read == -1) break
-                    // Opcode 0x8 in the first byte indicates a WebSocket Close frame.
-                    if (read > 0 && (buf[0].toInt() and 0x0F) == 0x08) break
+                    if (skipFrame(input) == OPCODE_CLOSE) break
                 }
             } catch (_: IOException) {
             } finally {
@@ -407,6 +405,22 @@ class WifiAudioBridgeServer(
     companion object {
         const val DEFAULT_PORT = 8765
         internal const val MAX_WRONG_PINS = 20
+        internal const val OPCODE_CLOSE = 0x08
+
+        /** Reads past one whole WebSocket frame and returns its opcode. Throws when the stream ends. */
+        internal fun skipFrame(input: InputStream): Int {
+            val data = DataInputStream(input)
+            val opcode = data.readUnsignedByte() and 0x0F
+            val second = data.readUnsignedByte()
+            var remaining = when (val length = second and 0x7F) {
+                126 -> data.readUnsignedShort().toLong()
+                127 -> data.readLong()
+                else -> length.toLong()
+            }
+            if (second and 0x80 != 0) remaining += 4 // mask key
+            while (remaining-- > 0) data.readUnsignedByte()
+            return opcode
+        }
 
         /** Key for the request path in the header map; a real header name cannot contain ':'. */
         private const val REQUEST_PATH = ":path"
@@ -445,45 +459,44 @@ class WifiAudioBridgeServer(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Dual Audio Receiver</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listen together</title>
 <style>
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#ECE9E1;color:#181715;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-  .card{width:min(90vw,360px);background:#F4F2EC;border:1px solid #CCC7BB;border-radius:18px;padding:24px;box-sizing:border-box;text-align:center}
-  .badge{display:inline-block;padding:4px 10px;border-radius:6px;background:#DFDCD2;color:#6E6A61;font-size:11px;font-weight:700;letter-spacing:.08em}
-  .badge.live{background:#D7E8DC;color:#1D5E36}
-  h1{margin:12px 0 6px;font-size:21px;font-weight:700}
-  p{margin:0 0 20px;color:#6E6A61;font-size:13px;line-height:1.45}
-  button{width:100%;padding:14px 16px;border:0;border-radius:12px;background:#D94E1F;color:#fff;font-size:15px;font-weight:600;cursor:pointer}
-  button.stop{background:#181715}
-  label{display:block;margin-bottom:14px;font-size:13px;color:#6E6A61}
-  input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border:1px solid #CCC7BB;border-radius:12px;background:#fff;color:#181715;font-size:20px;letter-spacing:.2em;text-align:center}
-  .hint{margin-top:14px;font-size:12px;color:#8A857B}
+  :root{color-scheme:light dark;--bg:#F2F3F5;--card:#fff;--line:#DCE0E4;--ink:#15181C;--on-ink:#fff;--muted:#565D66;--orange:#CF4417;--on-orange:#fff}
+  @media(prefers-color-scheme:dark){:root{--bg:#0F1215;--card:#1A1E23;--line:#2C3239;--ink:#F1F3F5;--on-ink:#15181C;--muted:#A9B1BB;--orange:#FF7F4D;--on-orange:#1D0A02}}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .card{width:min(90vw,380px);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 24px;box-sizing:border-box}
+  h1{margin:0 0 8px;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+  p{margin:0 0 24px;color:var(--muted);font-size:16px;line-height:1.45}
+  button{width:100%;min-height:58px;border:0;border-radius:18px;background:var(--orange);color:var(--on-orange);font-family:inherit;font-size:17px;font-weight:600;cursor:pointer}
+  button.stop{background:var(--ink);color:var(--on-ink)}
+  label{display:block;margin-bottom:20px;font-size:14px;color:var(--muted)}
+  input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border:1px solid var(--muted);border-radius:12px;background:var(--bg);color:var(--ink);font-size:24px;letter-spacing:.2em;text-align:center}
+  [hidden]{display:none}
 </style>
 </head>
 <body>
 <div class="card">
-  <span id="badge" class="badge">READY</span>
-  <h1>Dual Audio Bridge</h1>
-  <p id="status">Connect your Bluetooth headset to this phone, then tap below to listen live.</p>
-  <label>PIN shown on the host phone
+  <h1 id="title">Listen together</h1>
+  <p id="status" role="status">Connect your headphones to this phone, then tap the button.</p>
+  <label id="pinRow">6-digit code from the other phone
     <input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 digits">
   </label>
-  <button id="btn">Start Listening</button>
-  <div class="hint">48 kHz Stereo · Local Wi-Fi / Hotspot</div>
+  <button id="btn">Start listening</button>
 </div>
 <script>
 let ctx = null, ws = null, nextTime = 0, running = false;
 const btn = document.getElementById("btn");
-const badge = document.getElementById("badge");
+const title = document.getElementById("title");
+const pinRow = document.getElementById("pinRow");
 const statusEl = document.getElementById("status");
 const pinEl = document.getElementById("pin");
 pinEl.value = new URLSearchParams(location.search).get("pin") || "";
+pinRow.hidden = /^[0-9]{6}$/.test(pinEl.value);
 
 function setUi(live, msg) {
-  badge.textContent = live ? "LIVE" : "READY";
-  badge.className = live ? "badge live" : "badge";
-  btn.textContent = live ? "Stop Listening" : "Start Listening";
+  title.textContent = live ? "You're listening" : "Listen together";
+  btn.textContent = live ? "Stop" : "Start listening";
   btn.className = live ? "stop" : "";
   statusEl.textContent = msg;
 }
@@ -493,27 +506,27 @@ function stopStream(msg) {
   if (ws) { try { ws.close(); } catch (e) {} ws = null; }
   if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
   nextTime = 0;
-  setUi(false, msg || "Disconnected. Tap Start Listening to reconnect.");
+  setUi(false, msg || "You're disconnected. Tap the button to listen again.");
 }
 
 btn.onclick = async () => {
   if (running) { stopStream(); return; }
   const pin = pinEl.value.trim();
-  if (!/^[0-9]{6}$/.test(pin)) { setUi(false, "Enter the 6-digit PIN shown on the host phone."); pinEl.focus(); return; }
+  if (!/^[0-9]{6}$/.test(pin)) { pinRow.hidden = false; setUi(false, "Type the 6-digit code shown on the other phone."); pinEl.focus(); return; }
   let opened = false;
-  const closed = () => { if (running) stopStream(opened ? "" : "Could not connect. Check the PIN on the host phone and try again."); };
+  const closed = () => { if (!running) return; if (!opened) pinRow.hidden = false; stopStream(opened ? "" : "Couldn't connect. Check the code and that the other phone is still sharing."); };
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   ctx = new AudioCtx({ sampleRate: 48000 });
   if (ctx.state === "suspended") await ctx.resume();
   nextTime = 0;
   running = true;
-  setUi(true, "Connecting to host phone...");
+  setUi(true, "Connecting…");
 
   const proto = location.protocol === "https:" ? "wss://" : "ws://";
   ws = new WebSocket(proto + location.host + "/ws?pin=" + pin);
   ws.binaryType = "arraybuffer";
 
-  ws.onopen = () => { opened = true; setUi(true, "Streaming live audio to this phone."); };
+  ws.onopen = () => { opened = true; setUi(true, "Keep this page open. Use your volume buttons to turn it up or down."); };
   ws.onclose = closed;
   ws.onerror = closed;
   ws.onmessage = (ev) => {

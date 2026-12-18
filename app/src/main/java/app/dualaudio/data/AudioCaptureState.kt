@@ -49,8 +49,15 @@ data class AudioCaptureState(
     val localPositionMs: Long = 0L,
     val isLocalPaused: Boolean = false,
     val statusMessage: String = "Ready to start",
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    /** When the sleep timer stops playback, in elapsed realtime, or null when it is off. */
+    val sleepAtMs: Long? = null
+) {
+    companion object {
+        const val STATUS_IN_CALL = "Paused for a phone call"
+        const val STATUS_SILENT = "No sound yet. Press play in your app. Some apps block sharing."
+    }
+}
 
 /**
  * Packs/unpacks [AudioCaptureState] into a [Bundle] so the `:audio` service process can push
@@ -84,6 +91,7 @@ object AudioCaptureStateCodec {
     private const val K_LOCAL_PAUSED = "local_paused"
     private const val K_STATUS = "status"
     private const val K_ERROR = "error"
+    private const val K_SLEEP_AT = "sleep_at"
 
     fun toBundle(state: AudioCaptureState): Bundle = Bundle().apply {
         putString(K_MODE, state.mode.name)
@@ -113,6 +121,7 @@ object AudioCaptureStateCodec {
         putBoolean(K_LOCAL_PAUSED, state.isLocalPaused)
         putString(K_STATUS, state.statusMessage)
         putString(K_ERROR, state.errorMessage)
+        state.sleepAtMs?.let { putLong(K_SLEEP_AT, it) }
     }
 
     fun fromBundle(bundle: Bundle): AudioCaptureState {
@@ -153,7 +162,8 @@ object AudioCaptureStateCodec {
             localPositionMs = bundle.getLong(K_LOCAL_POS, 0L),
             isLocalPaused = bundle.getBoolean(K_LOCAL_PAUSED, false),
             statusMessage = bundle.getString(K_STATUS, "Ready to start"),
-            errorMessage = bundle.getString(K_ERROR)
+            errorMessage = bundle.getString(K_ERROR),
+            sleepAtMs = if (bundle.containsKey(K_SLEEP_AT)) bundle.getLong(K_SLEEP_AT) else null
         )
     }
 

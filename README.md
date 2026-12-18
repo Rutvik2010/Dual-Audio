@@ -4,23 +4,22 @@ An Android app for streaming synchronized audio to multiple outputs at the same 
 
 ## Features
 
-- **4 Output Modes**
-  - **Wired + BT**: Play simultaneously to wired/USB headphones and a Bluetooth headset.
-  - **Dual BT**: Route directly to two Bluetooth headsets simultaneously (on phones/LE Audio Auracast stacks that support 2 active Bluetooth streams).
-  - **3 Devices**: Wired/USB + 2× Bluetooth outputs at once with independent volume controls.
-  - **Wi-Fi Bridge**: Stream 48 kHz 16-bit stereo PCM over local Wi-Fi or mobile hotspot to a 2nd Android phone running Dual Audio (or a browser), with automatic UDP host discovery. Listeners enter the 6-digit PIN shown on the host phone (new for every session). The stream is not encrypted, so use a network you trust.
-- **2 Audio Sources**
-  - **System Apps**: Capture live playback from apps like YouTube, Spotify, and Apple Music via Android `AudioPlaybackCapture` (`MediaProjection`).
-  - **Local Audio File**: Built-in `MediaExtractor` + `MediaCodec` player with **Pause / Resume**, **Seek Bar**, `mm:ss` timer, lock-screen/headset `MediaSession` controls, notification controls, and automatic resume timestamp persistence.
-- **Precision Latency Sync**
-  - Tactile **Vernier Sync Delay** slider (`0–300 ms`, or `-300 to +300 ms` balance in Dual BT mode) with `±1 ms` / `±10 ms` fine trim.
-  - One-tap codec presets (`0 ms`, `40 LL`, `120 AAC`, `180 Hi`).
-  - **Ear Sync Ping**: Live synchronized click generator for aligning headphones by ear before starting playback.
-  - **Per-Headset Memory**: Automatically saves and restores your calibrated delay for each Bluetooth headset name.
-- **Device Audio Scan & Safeguards**
-  - Scans your phone's audio/Bluetooth stack (including LE Audio / Auracast capability checks) and recommends the best route.
-  - Automatically pauses local file playback if all wired/Bluetooth headphones disconnect.
-  - Foreground service (`:audio` process), partial wake lock, battery optimization exemption prompt, permission recovery banner, and **Pocket Mode** screen dimmer.
+The app has three tabs: **Listen**, **Two phones** and **Settings**.
+
+- **Listen together on one phone**
+  - Shows who is connected and picks the right route by itself: wired + Bluetooth, two Bluetooth pairs (on phones that support it), or all three. Settings → *Where the sound goes* overrides it.
+  - Each listener has their own volume, a mute button and a **Test** sound that shows which pair is which.
+  - Plays sound from other apps (Android `AudioPlaybackCapture`) or an audio file, with pause, seek and lock-screen controls.
+- **Two phones**
+  - The other phone scans a **QR code** and listens in its browser, or joins from this app with the 6-digit code. Works over the same Wi-Fi or a hotspot.
+  - The code is new for every session. The stream is not encrypted, so use a network you trust.
+- **Match the timing**
+  - *Find it for me* plays clicks and asks which side you hear first, until both sides line up. You can also set the wait by hand (`0–300 ms`, or `-300 to +300 ms` for two Bluetooth pairs).
+  - Remembered for each Bluetooth headset.
+- **While it plays**
+  - **Sleep timer** that also pauses the music app, and a **dim screen** that ignores pocket taps.
+  - Pauses for phone calls, and pauses a file when every headphone disconnects.
+- Light and dark theme, following the phone.
 
 ## Requirements
 
@@ -29,7 +28,7 @@ An Android app for streaming synchronized audio to multiple outputs at the same 
 
 ## Project Structure
 
-- `app/` — Kotlin + Jetpack Compose Android application (`MainActivity`, `DualAudioService`, `DualAudioScreen`, `LocalAudioPlayer`, `DualOutputDispatcher`, `WifiAudioBridgeServer` / `Client` / `Discovery`, `DeviceCapabilityScanner`, `SpikePlayer`)
+- `app/` — Kotlin + Jetpack Compose Android application (`MainActivity`, `DualAudioService`, `ui/` screens, `LocalAudioPlayer`, `DualOutputDispatcher`, `WifiAudioBridgeServer` / `Client` / `Discovery`, `DeviceCapabilityScanner`, `SpikePlayer`)
 - `rust-audio/` — Native Rust DSP/delay core (`libdualaudio_core.so` prebuilt in `app/src/main/jniLibs/`)
 
 ## Build & Test

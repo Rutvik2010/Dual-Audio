@@ -334,73 +334,6 @@ class LocalAudioPlayer(
         }
     }
 
-    /** Converts any decoded PCM layout into interleaved 16-bit stereo at the source sample rate. */
-    private fun convertToStereoShorts(
-        buffer: ByteBuffer,
-        offset: Int,
-        size: Int,
-        encoding: Int,
-        channelCount: Int
-    ): ShortArray {
-        val channels = channelCount.coerceAtLeast(1)
-        val bytesPerSample = when (encoding) {
-            AudioFormat.ENCODING_PCM_8BIT -> 1
-            AudioFormat.ENCODING_PCM_FLOAT -> 4
-            else -> 2
-        }
-        val frameCount = size / (bytesPerSample * channels)
-        if (frameCount <= 0) return ShortArray(0)
-
-        val out = ShortArray(frameCount * 2)
-        val view = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-        view.position(offset)
-        view.limit((offset + frameCount * bytesPerSample * channels).coerceAtMost(buffer.capacity()))
-        val slice = view.slice().order(ByteOrder.LITTLE_ENDIAN)
-
-        when (encoding) {
-            AudioFormat.ENCODING_PCM_8BIT -> {
-                for (frame in 0 until frameCount) {
-                    val base = frame * channels
-                    val left = ((slice.get(base).toInt() and 0xFF) - 128) shl 8
-                    val right = if (channels > 1) {
-                        ((slice.get(base + 1).toInt() and 0xFF) - 128) shl 8
-                    } else {
-                        left
-                    }
-                    out[frame * 2] = left.toShort()
-                    out[frame * 2 + 1] = right.toShort()
-                }
-            }
-
-            AudioFormat.ENCODING_PCM_FLOAT -> {
-                val floats = slice.asFloatBuffer()
-                for (frame in 0 until frameCount) {
-                    val base = frame * channels
-                    val left = (floats.get(base).coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt()
-                    val right = if (channels > 1) {
-                        (floats.get(base + 1).coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt()
-                    } else {
-                        left
-                    }
-                    out[frame * 2] = left.toShort()
-                    out[frame * 2 + 1] = right.toShort()
-                }
-            }
-
-            else -> {
-                val shorts = slice.asShortBuffer()
-                for (frame in 0 until frameCount) {
-                    val base = frame * channels
-                    val left = shorts.get(base)
-                    val right = if (channels > 1) shorts.get(base + 1) else left
-                    out[frame * 2] = left
-                    out[frame * 2 + 1] = right
-                }
-            }
-        }
-        return out
-    }
-
     fun stop() {
         isPlaying = false
         isPaused = false
@@ -522,5 +455,84 @@ class LocalAudioPlayer(
     companion object {
         const val SAMPLE_RATE = 48000
         private const val CHUNK_FRAMES = 480 // 10 ms per chunk
+
+        /** Converts any decoded PCM layout into interleaved 16-bit stereo at the source sample rate. */
+        internal fun convertToStereoShorts(
+            buffer: ByteBuffer,
+            offset: Int,
+            size: Int,
+            encoding: Int,
+            channelCount: Int
+        ): ShortArray {
+            val channels = channelCount.coerceAtLeast(1)
+            val bytesPerSample = when (encoding) {
+                AudioFormat.ENCODING_PCM_8BIT -> 1
+                AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 4
+                else -> 2
+            }
+            val frameCount = size / (bytesPerSample * channels)
+            if (frameCount <= 0) return ShortArray(0)
+
+            val out = ShortArray(frameCount * 2)
+            val view = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+            view.position(offset)
+            view.limit((offset + frameCount * bytesPerSample * channels).coerceAtMost(buffer.capacity()))
+            val slice = view.slice().order(ByteOrder.LITTLE_ENDIAN)
+
+            when (encoding) {
+                AudioFormat.ENCODING_PCM_8BIT -> {
+                    for (frame in 0 until frameCount) {
+                        val base = frame * channels
+                        val left = ((slice.get(base).toInt() and 0xFF) - 128) shl 8
+                        val right = if (channels > 1) {
+                            ((slice.get(base + 1).toInt() and 0xFF) - 128) shl 8
+                        } else {
+                            left
+                        }
+                        out[frame * 2] = left.toShort()
+                        out[frame * 2 + 1] = right.toShort()
+                    }
+                }
+
+                AudioFormat.ENCODING_PCM_FLOAT -> {
+                    val floats = slice.asFloatBuffer()
+                    for (frame in 0 until frameCount) {
+                        val base = frame * channels
+                        val left = (floats.get(base).coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt()
+                        val right = if (channels > 1) {
+                            (floats.get(base + 1).coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt()
+                        } else {
+                            left
+                        }
+                        out[frame * 2] = left.toShort()
+                        out[frame * 2 + 1] = right.toShort()
+                    }
+                }
+
+                AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_32BIT -> {
+                    // Little-endian, so the top 16 bits are the last two bytes of each sample.
+                    fun sample(index: Int) = slice.getShort((index + 1) * bytesPerSample - 2)
+                    for (frame in 0 until frameCount) {
+                        val base = frame * channels
+                        val left = sample(base)
+                        out[frame * 2] = left
+                        out[frame * 2 + 1] = if (channels > 1) sample(base + 1) else left
+                    }
+                }
+
+                else -> {
+                    val shorts = slice.asShortBuffer()
+                    for (frame in 0 until frameCount) {
+                        val base = frame * channels
+                        val left = shorts.get(base)
+                        val right = if (channels > 1) shorts.get(base + 1) else left
+                        out[frame * 2] = left
+                        out[frame * 2 + 1] = right
+                    }
+                }
+            }
+            return out
+        }
     }
 }

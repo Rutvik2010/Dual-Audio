@@ -40,6 +40,7 @@ class DualOutputDispatcher(
     private var directOut1Buf: ByteBuffer? = null
     private var directOut2Buf: ByteBuffer? = null
     private var maxDirectBufCapacity = 0
+    private var stopped = false
 
     @Volatile
     private var currentDelayMs = initialDelayMs.coerceIn(-300, 500)
@@ -178,6 +179,7 @@ class DualOutputDispatcher(
         applySettings()
     }
 
+    @Synchronized
     private fun applySettings() {
         val bridge = rustBridge
         if (bridge != null) {
@@ -215,35 +217,31 @@ class DualOutputDispatcher(
     private var outBytes1: ByteArray? = null
     private var outBytes2: ByteArray? = null
 
-    @Volatile
-    private var nativeFailureLogged = false
-
-    @Volatile
-    private var nativeDisabled = false
-
     /**
-     * Broadcasts a live PCM chunk to active output queues.
+     * Broadcasts a live PCM chunk to active output queues. Runs on the audio thread, so it shares a
+     * lock with [stop] and the setters, which run on the main thread.
      */
+    @Synchronized
     fun dispatchChunk(buffer: ByteArray, offset: Int, length: Int) {
+        if (stopped) return
         val usableLength = length - (length % 4)
         if (usableLength <= 0) return
         if (offset < 0 || offset + usableLength > buffer.size) return
 
         val bridge = rustBridge
-        if (bridge != null && !nativeDisabled) {
+        if (bridge != null) {
             try {
                 dispatchNative(bridge, buffer, offset, usableLength)
                 return
             } catch (e: Exception) {
-                nativeDisabled = true
-                if (!nativeFailureLogged) {
-                    nativeFailureLogged = true
-                    android.util.Log.w(
-                        "DualAudio",
-                        "Native audio bridge failed; falling back to Kotlin delay line",
-                        e
-                    )
+                android.util.Log.w("DualAudio", "Native audio bridge failed; falling back to Kotlin delay line", e)
+                rustBridge = null
+                try {
+                    bridge.close()
+                } catch (_: Exception) {
                 }
+                // The tracks had no delay or volume of their own while the native engine did both.
+                applySettings()
             }
         }
 
@@ -262,25 +260,8 @@ class DualOutputDispatcher(
     }
 
     private fun processBridgeFallback(chunk: ByteArray): ByteArray? {
-        val delayMs = max(currentDelayMs, 0)
-        val rawOut = if (delayMs <= 0) {
-            bridgeDelayBuffer?.clear()
-            chunk
-        } else {
-            val buf = bridgeDelayBuffer ?: return chunk
-            val targetBytes = (delayMs * 192) and -4
-            buf.write(chunk, 0, chunk.size)
-            val avail = buf.available()
-            if (avail > targetBytes + chunk.size) {
-                buf.discard(avail - targetBytes - chunk.size)
-            }
-            if (buf.available() < targetBytes) return null
-            ByteArray(chunk.size).also { out ->
-                val read = buf.read(out, 0, out.size)
-                if (read <= 0) return null
-            }
-        }
-        return applyPcmGain(rawOut, volume2Gain)
+        val delayed = bridgeDelayBuffer?.delay(chunk, currentDelayMs) ?: return null
+        return applyPcmGain(delayed, volume2Gain)
     }
 
     private fun applyPcmGain(data: ByteArray, gain: Float): ByteArray {
@@ -337,22 +318,25 @@ class DualOutputDispatcher(
     }
 
     fun stop() {
-        track1?.stop()
-        track1 = null
-        track2?.stop()
-        track2 = null
-        track3?.stop()
-        track3 = null
+        val tracks = synchronized(this) {
+            stopped = true
+            val active = listOfNotNull(track1, track2, track3)
+            track1 = null
+            track2 = null
+            track3 = null
 
-        rustBridge?.close()
-        rustBridge = null
-        bridgeDelayBuffer?.clear()
-        bridgeDelayBuffer = null
-        directInputBuf = null
-        directOut1Buf = null
-        directOut2Buf = null
-        outBytes1 = null
-        outBytes2 = null
+            rustBridge?.close()
+            rustBridge = null
+            bridgeDelayBuffer = null
+            directInputBuf = null
+            directOut1Buf = null
+            directOut2Buf = null
+            outBytes1 = null
+            outBytes2 = null
+            active
+        }
+        // Outside the lock: stopping a track can wait up to 500 ms, which must not block the audio thread.
+        tracks.forEach { it.stop() }
     }
 
     fun getTelemetry(): Pair<OutputTrackTelemetry?, OutputTrackTelemetry?> {

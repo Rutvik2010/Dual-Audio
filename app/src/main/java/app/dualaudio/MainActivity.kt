@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -21,15 +22,11 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlin.math.roundToInt
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -38,10 +35,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import app.dualaudio.audio.DeviceCapabilityReport
 import app.dualaudio.audio.DeviceCapabilityScanner
 import app.dualaudio.audio.DualBtSupportStatus
 import app.dualaudio.audio.OutputDevices
@@ -52,9 +47,11 @@ import app.dualaudio.data.MirrorRoute
 import app.dualaudio.data.SettingsPreferences
 import app.dualaudio.data.UpdateState
 import app.dualaudio.service.DualAudioService
+import app.dualaudio.ui.DualAudioActions
 import app.dualaudio.ui.DualAudioScreen
 import app.dualaudio.ui.UpdateDialog
 import app.dualaudio.ui.theme.DualAudioTheme
+import app.dualaudio.ui.theme.TactileColors
 
 class MainActivity : ComponentActivity() {
 
@@ -65,16 +62,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            )
-        )
+        val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        TactileColors.dark = nightMode == Configuration.UI_MODE_NIGHT_YES
+        enableEdgeToEdge()
         setShowWhenLocked(true)
         setTurnScreenOn(true)
 
@@ -222,7 +212,7 @@ class MainActivity : ComponentActivity() {
         var pendingMirrorRoute by remember { mutableStateOf(SettingsPreferences.getMirrorRoute(this)) }
         var savedBridgeUrl by remember { mutableStateOf(SettingsPreferences.getLastBridgeUrl(this)) }
         var discoveredBridgeUrl by remember { mutableStateOf<String?>(null) }
-        var showCapabilityScanCard by remember { mutableStateOf(!SettingsPreferences.isInitialScanDone(this)) }
+        var routeOverride by remember { mutableStateOf(SettingsPreferences.getRouteOverride(this)) }
         var showOnboardingGuide by remember { mutableStateOf(!SettingsPreferences.isOnboardingDone(this)) }
         var lastAppliedBtDevice by remember { mutableStateOf<String?>(null) }
         var permissionsPrompted by remember { mutableStateOf(SettingsPreferences.hasPromptedPermissions(this)) }
@@ -259,9 +249,9 @@ class MainActivity : ComponentActivity() {
         val missingSummary = remember(missingPermissions) {
             missingPermissions.joinToString(", ") { perm ->
                 when (perm) {
-                    Manifest.permission.RECORD_AUDIO -> "Audio Capture"
-                    Manifest.permission.BLUETOOTH_CONNECT -> "Bluetooth Devices"
-                    Manifest.permission.POST_NOTIFICATIONS -> "Notifications"
+                    Manifest.permission.RECORD_AUDIO -> "sound (Android calls it microphone)"
+                    Manifest.permission.BLUETOOTH_CONNECT -> "Bluetooth devices"
+                    Manifest.permission.POST_NOTIFICATIONS -> "notifications"
                     else -> perm.substringAfterLast('.')
                 }
             }
@@ -335,7 +325,7 @@ class MainActivity : ComponentActivity() {
             if (result.resultCode == RESULT_OK && result.data != null) {
                 DualAudioService.startSystemCapture(this, result.resultCode, result.data!!, pendingMirrorRoute)
             } else {
-                Toast.makeText(this, "Capture permission cancelled", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Sharing was cancelled, so nothing is playing", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -388,7 +378,7 @@ class MainActivity : ComponentActivity() {
                 if (recordAudioGranted) {
                     projectionLauncher.launch(getScreenCaptureIntent())
                 } else {
-                    Toast.makeText(this, "Audio capture permission is required", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Dual Audio can't hear your apps without this permission", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -413,7 +403,7 @@ class MainActivity : ComponentActivity() {
                     startActivity(settingsIntent)
                     Toast.makeText(
                         this,
-                        "Enable Permissions in Settings, then return to DualAudio",
+                        "Turn on the permissions here, then go back to Dual Audio",
                         Toast.LENGTH_LONG
                     ).show()
                 } catch (_: Exception) {
@@ -428,7 +418,7 @@ class MainActivity : ComponentActivity() {
 
         fun launchSystemCaptureFlow(route: MirrorRoute) {
             if (captureState.isRunning) {
-                Toast.makeText(this, "DualAudio is already running", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Dual Audio is already playing", Toast.LENGTH_SHORT).show()
                 return
             }
             pendingMirrorRoute = route
@@ -479,68 +469,51 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-            DualAudioScreen(
-                captureState = captureState,
-                connectedDevices = connectedDevices,
-                connectedA2dpNames = connectedA2dpNames,
-                initialMirrorRoute = pendingMirrorRoute,
-                onMirrorRouteChanged = { route ->
-                    pendingMirrorRoute = route
-                    SettingsPreferences.setMirrorRoute(this, route)
+        DualAudioScreen(
+            state = captureState,
+            connectedDevices = connectedDevices,
+            connectedA2dpNames = connectedA2dpNames,
+            routeOverride = routeOverride,
+            lastBridgeUrl = savedBridgeUrl,
+            discoveredBridgeUrl = discoveredBridgeUrl,
+            capability = capabilityReport,
+            missingPermissions = missingSummary,
+            backgroundAllowed = batteryOptimizationIgnored,
+            savedTimingFor = rememberedDeviceName,
+            showGuide = showOnboardingGuide,
+            actions = DualAudioActions(
+                start = { useFile, route ->
+                    if (useFile) {
+                        pendingMirrorRoute = route
+                        SettingsPreferences.setMirrorRoute(this, route)
+                        filePickerLauncher.launch(arrayOf("audio/*"))
+                    } else {
+                        launchSystemCaptureFlow(route)
+                    }
                 },
-                onStartSystemCaptureRequested = { route -> launchSystemCaptureFlow(route) },
-                onPickLocalFileRequested = { filePickerLauncher.launch(arrayOf("audio/*")) },
-                initialBridgeUrl = savedBridgeUrl,
-                discoveredBridgeUrl = discoveredBridgeUrl,
-                capabilityReport = capabilityReport,
-                showCapabilityScanCard = showCapabilityScanCard,
-                onDismissCapabilityCard = {
-                    showCapabilityScanCard = false
-                    SettingsPreferences.setInitialScanDone(this, true)
-                },
-                onRescanCapabilities = {
-                    connectedDevices = OutputDevices.list(audioManager)
-                    refreshA2dpNames()
-                    val fresh = DeviceCapabilityScanner.scan(
-                        context = this,
-                        audioManager = audioManager,
-                        connectedDevices = connectedDevices,
-                        connectedA2dpNames = connectedA2dpNames
-                    )
-                    capabilityReport = fresh
-                    showCapabilityScanCard = true
-                },
-                onStartWifiReceiverRequested = { url, pin ->
+                join = { url, pin ->
                     val cleaned = url.trimEnd('/')
                     if (cleaned.isEmpty()) {
-                        Toast.makeText(this, "Enter the Host phone's link first", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "No phone found yet. Enter its link instead.", Toast.LENGTH_LONG).show()
                     } else if (pin.length != 6) {
-                        Toast.makeText(this, "Enter the 6-digit PIN shown on the host phone", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Type the 6-digit code from the other phone", Toast.LENGTH_LONG).show()
                     } else {
                         savedBridgeUrl = cleaned
                         SettingsPreferences.setLastBridgeUrl(this, cleaned)
                         DualAudioService.startWifiReceiver(this, "$cleaned/?pin=$pin")
                     }
                 },
-                onStopRequested = { DualAudioService.stop(this) },
-                onToggleLocalPause = { DualAudioService.toggleLocalPause(this) },
-                onSeekLocalTo = { positionMs -> DualAudioService.seekLocalTo(this, positionMs) },
-                onLatencyDelayChanged = { delayMs ->
+                stop = { DualAudioService.stop(this) },
+                togglePause = { DualAudioService.toggleLocalPause(this) },
+                seekTo = { positionMs -> DualAudioService.seekLocalTo(this, positionMs) },
+                setDelay = { delayMs ->
                     SettingsPreferences.setWiredDelayMs(this, delayMs)
                     OutputDevices.firstBluetooth(connectedDevices)?.productName?.let { btName ->
                         SettingsPreferences.setDelayForDevice(this, btName, delayMs)
                     }
                     DualAudioService.setWiredDelay(this, delayMs)
                 },
-                onWiredVolumeChanged = { percent ->
-                    SettingsPreferences.setWiredVolumePercent(this, percent)
-                    DualAudioService.setWiredVolume(this, percent)
-                },
-                onThirdVolumeChanged = { percent ->
-                    DualAudioService.setThirdVolume(this, percent)
-                },
-                onBluetoothVolumeChanged = { percent ->
+                setPhoneVolume = { percent ->
                     val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     val newIndex = ((percent.toFloat() / 100f) * max).roundToInt().coerceIn(0, max)
                     val currentIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -551,23 +524,32 @@ class MainActivity : ComponentActivity() {
                     }
                     DualAudioService.updateBluetoothVolume(percent)
                 },
-                batteryOptimizationIgnored = batteryOptimizationIgnored,
-                onRequestBatteryExemption = { requestIgnoreBatteryOptimizations() },
-                missingPermissionsCount = if (permissionsPrompted || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-                ) missingPermissions.size else 0,
-                missingPermissionSummary = missingSummary,
-                onRequestPermissions = { requestMissingPermissions(startCaptureAfterGrant = false) },
-                showOnboardingGuide = showOnboardingGuide,
-                onOpenOnboardingGuide = { showOnboardingGuide = true },
-                onDismissOnboardingGuide = {
+                setSecondVolume = { percent ->
+                    SettingsPreferences.setWiredVolumePercent(this, percent)
+                    DualAudioService.setWiredVolume(this, percent)
+                },
+                setThirdVolume = { percent -> DualAudioService.setThirdVolume(this, percent) },
+                setSleepTimer = { minutes -> DualAudioService.setSleepTimer(minutes) },
+                setRouteOverride = { route ->
+                    routeOverride = route
+                    SettingsPreferences.setRouteOverride(this, route)
+                },
+                openBluetoothSettings = {
+                    try {
+                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                },
+                requestPermissions = { requestMissingPermissions(startCaptureAfterGrant = false) },
+                allowBackground = { requestIgnoreBatteryOptimizations() },
+                openGuide = { showOnboardingGuide = true },
+                closeGuide = {
                     showOnboardingGuide = false
                     SettingsPreferences.setOnboardingDone(this, true)
-                },
-                rememberedDeviceName = rememberedDeviceName,
-                modifier = Modifier.padding(innerPadding)
+                }
             )
-        }
+        )
     }
 
     private fun isIgnoringBatteryOptimizations(): Boolean {
@@ -587,7 +569,7 @@ class MainActivity : ComponentActivity() {
     private fun requestIgnoreBatteryOptimizations() {
         if (isIgnoringBatteryOptimizations()) {
             batteryOptimizationIgnored = true
-            Toast.makeText(this, "Battery optimisation is already disabled for DualAudio", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "This is already allowed", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -607,7 +589,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             Toast.makeText(
                 this,
-                "Open Settings → Apps → DualAudio → Battery → Unrestricted",
+                "Open Settings, Apps, Dual Audio, Battery, then Unrestricted",
                 Toast.LENGTH_LONG
             ).show()
         }

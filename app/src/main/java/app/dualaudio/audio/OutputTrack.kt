@@ -107,6 +107,28 @@ class AudioDelayBuffer(private val capacityBytes: Int = 192000) {
         writePos = 0
         availableBytes = 0
     }
+
+    /**
+     * Takes in [chunk] and returns the same amount of audio from exactly [delayMs] earlier, or null
+     * while the line is still filling. With no delay the line is emptied and [chunk] comes straight back.
+     */
+    @Synchronized
+    fun delay(chunk: ByteArray, delayMs: Int): ByteArray? {
+        if (delayMs <= 0) {
+            clear()
+            return chunk
+        }
+        write(chunk)
+        // The chunk just written is not part of the delay, so it must fit on top of it.
+        val needed = delayMs * BYTES_PER_MS + chunk.size
+        if (availableBytes > needed) discard(availableBytes - needed)
+        if (availableBytes < needed) return null
+        return ByteArray(chunk.size).also { read(it) }
+    }
+
+    private companion object {
+        const val BYTES_PER_MS = 192
+    }
 }
 
 /**
@@ -206,41 +228,8 @@ class OutputTrack(
     fun enqueueChunk(chunk: ByteArray) {
         if (!isRunning) return
 
-        val targetDelay = delayMs
-        if (targetDelay <= 0) {
-            // Direct mode: flush any leftover buffered delay data and send directly
-            if (delayBuffer.available() > 0) {
-                delayBuffer.clear()
-            }
-            val data = applySoftwareGain(chunk, volumeGain)
-            sendToQueue(data)
-            return
-        }
-
-        // Target bytes to hold in delay buffer:
-        // 48kHz * 2 channels * 2 bytes = 192 bytes per ms
-        // Frame alignment: always multiple of 4
-        val targetBytes = (targetDelay * 192) and -4
-
-        delayBuffer.write(chunk, 0, chunk.size)
-
-        val currentAvailable = delayBuffer.available()
-
-        // If the user decreased the delay, discard excess audio immediately
-        if (currentAvailable > targetBytes + chunk.size) {
-            val excess = currentAvailable - targetBytes - chunk.size
-            delayBuffer.discard(excess)
-        }
-
-        // Once the buffer is primed up to targetBytes, output chunks of size chunk.size
-        if (delayBuffer.available() >= targetBytes) {
-            val outputChunk = ByteArray(chunk.size)
-            val bytesRead = delayBuffer.read(outputChunk, 0, outputChunk.size)
-            if (bytesRead > 0) {
-                val data = applySoftwareGain(outputChunk, volumeGain)
-                sendToQueue(data)
-            }
-        }
+        val delayed = delayBuffer.delay(chunk, delayMs) ?: return
+        sendToQueue(applySoftwareGain(delayed, volumeGain))
     }
 
     private fun applySoftwareGain(data: ByteArray, gain: Float): ByteArray {

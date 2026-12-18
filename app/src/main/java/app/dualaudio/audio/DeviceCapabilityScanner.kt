@@ -65,31 +65,26 @@ object DeviceCapabilityScanner {
         when {
             activeBtCount >= 2 || auracastSupported -> {
                 status = DualBtSupportStatus.DUAL_BT_SUPPORTED
-                headline = "Dual Bluetooth Supported"
+                headline = "Plays to two Bluetooth headphones"
                 details = if (activeBtCount >= 2) {
-                    "This phone already exposes $activeBtCount active Bluetooth audio streams simultaneously. Dual BT works directly."
+                    "Both of your Bluetooth headphones can play from this phone at the same time."
                 } else {
-                    "This phone supports Bluetooth LE Audio Broadcast (Auracast). Compatible LE Audio earbuds can play simultaneously, or use Wired + BT / Wi-Fi Bridge."
+                    "This phone supports Auracast, so two pairs of compatible earbuds can play at once. Wired and Bluetooth together works too."
                 }
                 recommendedRoute = MirrorRoute.DUAL_BLUETOOTH
             }
 
             connectedA2dpCount >= 2 && activeBtCount <= 1 -> {
                 status = DualBtSupportStatus.SINGLE_BT_LIMIT_CONFIRMED
-                headline = "1 Active Bluetooth Limit Detected"
-                details = "$connectedA2dpCount Bluetooth headsets are connected, but this phone's OS only allows 1 active classic Bluetooth stream at once. Use Wired + BT directly, or Wi-Fi Bridge for 2 wireless headsets."
+                headline = "Plays to one Bluetooth headphone at a time"
+                details = "You can still use one wired and one Bluetooth pair together. For two Bluetooth pairs, share with a second phone."
                 recommendedRoute = MirrorRoute.WIFI_BRIDGE
             }
 
             else -> {
                 status = DualBtSupportStatus.SINGLE_BT_LIKELY
-                headline = "Phone Audio Scan Complete"
-                val leNote = if (leAudioSupported) {
-                    "LE Audio is present, but Auracast multi-stream broadcast is not enabled."
-                } else {
-                    "No LE Audio Broadcast / Auracast detected."
-                }
-                details = "Wired + 1 Bluetooth works directly on this phone. $leNote For 2 wireless headsets simultaneously, use Wi-Fi Bridge with a 2nd phone (unless your OEM has built-in Dual Audio)."
+                headline = "Plays to wired and Bluetooth together"
+                details = "Use one wired and one Bluetooth pair. Many phones can't play to two Bluetooth pairs at once. If yours can't, share with a second phone."
                 recommendedRoute = MirrorRoute.BLUETOOTH_ONLY
             }
         }
