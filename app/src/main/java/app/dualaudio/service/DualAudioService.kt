@@ -72,6 +72,8 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
     private var mediaProjection: MediaProjection? = null
     private var captureEngine: PlaybackCaptureEngine? = null
     private var localPlayer: LocalAudioPlayer? = null
+    // Swapped on the main thread while the audio thread reads it.
+    @Volatile
     private var dualOutputDispatcher: DualOutputDispatcher? = null
     private var wifiBridgeServer: WifiAudioBridgeServer? = null
     private var bridgeReceiverClient: WifiAudioBridgeClient? = null
@@ -778,7 +780,8 @@ class DualAudioService : Service(), OnAudioChunkCapturedListener {
                 mirrorRoute = MirrorRoute.TRIPLE_OUTPUT,
                 initialDelayMs = currentWiredDelayMs,
                 initialVolume1Percent = currentWiredVolumePercent,
-                initialVolume2Percent = _captureState.value.bluetoothVolumePercent,
+                // Bluetooth 1 already follows the system media volume; scaling it here would apply it twice.
+                initialVolume2Percent = 100,
                 initialVolume3Percent = currentThirdVolumePercent,
                 activeSystemDeviceId = activeSysId,
                 forceAllTracks = isLocalFile

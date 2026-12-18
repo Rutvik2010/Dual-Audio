@@ -3,7 +3,9 @@ package app.dualaudio.audio
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -361,12 +363,8 @@ class WifiAudioBridgeServer(
 
         private fun readLoop() {
             try {
-                val buf = ByteArray(256)
                 while (active && isRunning) {
-                    val read = input.read(buf)
-                    if (read == -1) break
-                    // Opcode 0x8 in the first byte indicates a WebSocket Close frame.
-                    if (read > 0 && (buf[0].toInt() and 0x0F) == 0x08) break
+                    if (skipFrame(input) == OPCODE_CLOSE) break
                 }
             } catch (_: IOException) {
             } finally {
@@ -407,6 +405,22 @@ class WifiAudioBridgeServer(
     companion object {
         const val DEFAULT_PORT = 8765
         internal const val MAX_WRONG_PINS = 20
+        internal const val OPCODE_CLOSE = 0x08
+
+        /** Reads past one whole WebSocket frame and returns its opcode. Throws when the stream ends. */
+        internal fun skipFrame(input: InputStream): Int {
+            val data = DataInputStream(input)
+            val opcode = data.readUnsignedByte() and 0x0F
+            val second = data.readUnsignedByte()
+            var remaining = when (val length = second and 0x7F) {
+                126 -> data.readUnsignedShort().toLong()
+                127 -> data.readLong()
+                else -> length.toLong()
+            }
+            if (second and 0x80 != 0) remaining += 4 // mask key
+            while (remaining-- > 0) data.readUnsignedByte()
+            return opcode
+        }
 
         /** Key for the request path in the header map; a real header name cannot contain ':'. */
         private const val REQUEST_PATH = ":path"
